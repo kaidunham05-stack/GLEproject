@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Inspect local aerial TIFF imagery and read coordinates in its map projection.">
+    <title>Aerial Image Viewer</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='viewer.css', v=asset_version) }}">
+    <script type="module" src="{{ url_for('static', filename='viewer.js', v=asset_version) }}"></script>
+    {% if config.AUTO_RELOAD %}<script type="module" src="{{ url_for('static', filename='browser-reload.js', v=asset_version) }}" data-dev-version="{{ development_version() }}"></script>{% endif %}
+</head>
+<body data-catalog-url="{{ url_for('image_library') }}" data-tile-size="{{ tile_size }}"
+      data-min-level="{{ min_level }}" data-max-level="{{ max_level }}">
+    <svg class="symbol-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <symbol id="icon-stack" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></symbol>
+        <symbol id="icon-pin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 2v6m0 8v6M2 12h6m8 0h6"/></symbol>
+        <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+        <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+        <symbol id="icon-fit" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+        <symbol id="icon-eye" viewBox="0 0 24 24"><path d="M2 12s3-6 10-6 10 6 10 6-3 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></symbol>
+        <symbol id="icon-eye-off" viewBox="0 0 24 24"><path d="m3 3 18 18M10 6a12 12 0 0 1 2 0c7 0 10 6 10 6a13 13 0 0 1-3 3M6 8a14 14 0 0 0-4 4s3 6 10 6a12 12 0 0 0 4-.7"/></symbol>
+        <symbol id="icon-remove" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    </svg>
+
+    <header class="top-bar">
+        <application-menu class="document-actions" aria-label="Application menu">
+            <button id="file-button" type="button" popovertarget="file-menu" aria-haspopup="menu">File</button>
+            <div id="file-menu" popover role="menu" aria-label="File">
+                <button id="new-document" type="button" role="menuitem" aria-keyshortcuts="Control+N">New document <span class="menu-shortcut" aria-hidden="true">Ctrl+N</span></button>
+                <button id="open-document" type="button" role="menuitem" aria-keyshortcuts="Control+O">Open document… <span class="menu-shortcut" aria-hidden="true">Ctrl+O</span></button>
+                <button id="save-document" type="button" role="menuitem" aria-keyshortcuts="Control+S" disabled>Save <span class="menu-shortcut" aria-hidden="true">Ctrl+S</span></button>
+                <button id="close-document" type="button" role="menuitem" aria-keyshortcuts="Control+Shift+W" disabled>Close document <span class="menu-shortcut" aria-hidden="true">Ctrl+Shift+W</span></button>
+                <hr>
+                <button id="open-settings" type="button" role="menuitem" disabled>Settings…</button>
+            </div>
+            <button id="edit-button" type="button" popovertarget="edit-menu" aria-haspopup="menu" disabled>Edit</button>
+            <div id="edit-menu" popover role="menu" aria-label="Edit">
+                <button id="delete-selected-items" type="button" role="menuitem" disabled>Delete selected items</button>
+                <button id="move-selected-items" type="button" role="menuitem" disabled>Move selected items to layer…</button>
+            </div>
+            <button id="select-button" type="button" popovertarget="select-menu" aria-haspopup="menu" disabled>Select</button>
+            <div id="select-menu" popover role="menu" aria-label="Select">
+                <button id="select-none" type="button" role="menuitem" aria-keyshortcuts="Alt+Shift+D" disabled>Select None <span class="menu-shortcut" aria-hidden="true">Alt+Shift+D</span></button>
+                <button id="select-all" type="button" role="menuitem" popovertarget="select-all-menu" aria-haspopup="menu" disabled>Select All <span aria-hidden="true">▸</span></button>
+                <div id="select-all-menu" popover role="menu" aria-label="Select All">
+                    <button id="select-layer-items" type="button" role="menuitem" aria-keyshortcuts="Alt+Shift+A" disabled>In Layer <span class="menu-shortcut" aria-hidden="true">Alt+Shift+A</span></button>
+                    <button id="select-document-items" type="button" role="menuitem" aria-keyshortcuts="Control+A" disabled>In Document <span class="menu-shortcut" aria-hidden="true">Ctrl+A</span></button>
+                </div>
+                <button id="select-all-points" type="button" role="menuitem" disabled>Select all points</button>
+                <button id="select-all-segments" type="button" role="menuitem" disabled>Select all segments</button>
+            </div>
+            <button id="measure-button" type="button" popovertarget="measure-menu" aria-haspopup="menu" disabled>Measure</button>
+            <div id="measure-menu" popover role="menu" aria-label="Measure">
+                <button id="measure-distance" type="button" role="menuitemradio" aria-checked="false">Distance</button>
+                <button id="measure-area" type="button" role="menuitemradio" aria-checked="false">Area</button>
+                <button id="measure-radius" type="button" role="menuitemradio" aria-checked="false">Radius</button>
+            </div>
+            <button id="add-button" type="button" popovertarget="add-menu" aria-haspopup="menu" disabled>Add</button>
+            <div id="add-menu" popover role="menu" aria-label="Add">
+                <button id="add-point" type="button" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Alt+Shift+P">Point <span class="menu-shortcut" aria-hidden="true">Alt+Shift+P</span></button>
+                <button id="add-polyline" type="button" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Alt+Shift+L">Polyline <span class="menu-shortcut" aria-hidden="true">Alt+Shift+L</span></button>
+            </div>
+            <button id="export-button" type="button" popovertarget="export-menu" aria-haspopup="menu" disabled>Export</button>
+            <div id="export-menu" popover role="menu" aria-label="Export points">
+                <button id="export-layer-geojson" type="button" role="menuitem" disabled>Layer points as GeoJSON</button>
+                <button id="export-layer-csv" type="button" role="menuitem" disabled>Layer points as CSV</button>
+                <hr>
+                <button id="export-selected-geojson" type="button" role="menuitem" disabled>Selected points as GeoJSON</button>
+                <button id="export-selected-csv" type="button" role="menuitem" disabled>Selected points as CSV</button>
+                <p class="hint">GeoJSON: WGS84 longitude/latitude.<br>CSV: stored X, Y, Z and CRS.<br>Both include labels, layers and styling.</p>
+            </div>
+        </application-menu>
+        <span id="document-name">No document open</span>
+        <span id="document-status" role="status"></span>
+        <div class="application-brand"><div class="brand-icon"><svg class="icon"><use href="#icon-stack"/></svg></div><h1>Aerial Image Viewer</h1></div>
+    </header>
+
+    <main class="workspace" inert>
+
+        <section class="map-panel" aria-label="Image map">
+            <div id="stage" class="stage">
+                <canvas id="map" tabindex="0" aria-label="Aerial image map" aria-describedby="last-point"></canvas>
+                <button type="button" id="open-map-settings" class="map-reference" aria-label="Change coordinate system" aria-haspopup="dialog" title="Change coordinate system">
+                    <svg class="icon"><use href="#icon-pin"/></svg>
+                    <span id="map-reference">No map CRS</span>
+                </button>
+                <div class="map-controls" aria-label="Map controls">
+                    <button type="button" id="zoom-in" class="icon-button" aria-label="Zoom in" title="Zoom in (+)" disabled><svg class="icon"><use href="#icon-plus"/></svg></button>
+                    <button type="button" id="zoom-out" class="icon-button" aria-label="Zoom out" title="Zoom out (−)" disabled><svg class="icon"><use href="#icon-minus"/></svg></button>
+                    <button type="button" id="fit-all" class="icon-button" aria-label="Fit all visible layers" title="Fit all visible layers (Home)" disabled><svg class="icon"><use href="#icon-fit"/></svg></button>
+                    <button type="button" id="toggle-layers" class="icon-button" aria-label="Layers" aria-controls="layer-panel image-panel" aria-expanded="false" title="Layers"><svg class="icon"><use href="#icon-stack"/></svg></button>
+                </div>
+                <section id="layer-panel" class="layer-panel" aria-labelledby="layers-heading" hidden>
+                    <div class="section-heading">
+                        <h2 id="layers-heading">Layers</h2>
+                        <button type="button" id="open-new-layer" class="icon-button" aria-label="Add a layer" title="Add a layer"><svg class="icon"><use href="#icon-plus"/></svg></button>
+                        <span id="layer-count" class="badge">0</span>
+                        <button type="button" id="close-layers" class="icon-button" aria-label="Close layers panel" title="Close layers panel"><svg class="icon"><use href="#icon-remove"/></svg></button>
+                    </div>
+                    <p id="no-layers" class="hint">No displayable images. Check the image entries below.</p>
+                    <ul id="groups" class="groups" aria-label="Map layers"></ul>
+                    <div class="layer-actions"><button id="rename-layer" type="button">Rename layer…</button><button id="delete-layer" type="button">Delete layer…</button></div>
+                    <label for="group-opacity">Wash strength</label>
+                    <input id="group-opacity" type="range" min="0" max="100" value="0">
+                </section>
+                <section id="image-panel" class="layer-panel image-panel" aria-labelledby="images-heading" hidden>
+                    <div class="section-heading">
+                        <h2 id="images-heading"><button type="button" id="toggle-images" class="panel-toggle" aria-expanded="true" aria-controls="image-panel-content"><span class="disclosure-arrow" aria-hidden="true">▾</span><span id="active-group-name">Items</span></button></h2>
+                        <span id="layer-image-count" class="badge">0</span>
+                        <button type="button" id="close-images" class="icon-button" aria-label="Close images panel" title="Close images panel"><svg class="icon"><use href="#icon-remove"/></svg></button>
+                    </div>
+                    <div id="image-panel-content">
+                        <div id="layers"></div>
+                        <p id="no-group-images" class="hint" hidden>No items in this layer.</p>
+                        <button id="remove-images" type="button" disabled>Remove selected items</button>
+                        <p id="selection-status" class="hint" role="status"></p>
+                    </div>
+                </section>
+                <selection-properties id="selection-properties" aria-label="Selected item properties" hidden></selection-properties>
+                <div id="empty-map" class="empty-map">
+                    <div class="empty-icon"><svg class="icon"><use href="#icon-stack"/></svg></div>
+                    <h2>No imagery in view</h2>
+                    <p>Open a document, then use File → Settings to choose an image folder.</p>
+                </div>
+                <div id="scale" class="scale" hidden><span id="scale-label"></span><span id="scale-line"></span></div>
+                <p id="tile-error" class="tile-error" role="status" hidden>Some tiles could not be drawn. Zoom or pan to retry.</p>
+            </div>
+            <footer class="map-status">
+                <span id="last-point" role="status">Last point clicked —</span>
+                <span id="feature-load-status" role="status"></span>
+                <span id="raster-load-status" role="status"></span>
+                <span id="tile-cache-status" role="status"></span>
+                <span id="export-status" role="status"></span>
+                <span id="cursor" class="cursor" aria-hidden="true">X — &nbsp; Y —</span>
+            </footer>
+        </section>
+    </main>
+
+    <dialog id="settings-dialog" aria-labelledby="settings-heading">
+        <h2 id="settings-heading">Document settings</h2>
+        <p id="library-status" class="hint" role="status">Loading catalog…</p>
+        <p id="library-error" class="library-error" role="alert" hidden></p>
+        <form id="catalog-settings" class="catalog-status-form">
+            <label for="catalog-folder">Image folder</label>
+            <input type="text" id="catalog-folder" placeholder="sample-data" required spellcheck="false" aria-describedby="folder-path-hint">
+            <p id="folder-path-hint" class="hint">Enter an absolute path, or a path relative to the application folder.</p>
+            <button type="submit" id="scan-library" class="layer-action">Scan and load</button>
+        </form>
+        <h3>Tile cache</h3>
+        <p id="tile-cache-usage" class="hint" role="status">Storage budget: 5 GB</p>
+        <button id="clear-tile-cache" type="button" class="layer-action">Clear tile cache</button>
+        <button id="close-settings" type="button" class="layer-action">Done</button>
+    </dialog>
+    <dialog id="documents-dialog" aria-labelledby="documents-heading">
+        <h2 id="documents-heading">Open or create a document</h2>
+        <p id="documents-error" class="library-error" role="alert" hidden></p>
+        <p id="documents-progress" class="hint" role="status" aria-live="polite"></p>
+        <button id="retry-documents" type="button" hidden>Try again</button>
+        <div id="documents-content">
+            <div class="document-tabs" role="tablist" aria-label="Document action">
+                <button id="open-documents-tab" type="button" role="tab" aria-selected="true" aria-controls="open-documents-panel">Open document</button>
+                <button id="new-documents-tab" type="button" role="tab" aria-selected="false" aria-controls="new-documents-panel" tabindex="-1">New document</button>
+            </div>
+            <section id="open-documents-panel" role="tabpanel" aria-labelledby="open-documents-tab">
+            <p class="hint">Most recently modified first</p>
+            <p id="no-documents" class="hint">No saved documents yet.</p>
+            <div id="document-list"></div>
+            <nav id="document-pagination" class="document-pagination" aria-label="Document pages" hidden>
+                <button id="documents-previous" type="button">Previous</button>
+                <span id="documents-page-label" role="status"></span>
+                <button id="documents-next" type="button">Next</button>
+            </nav>
+            </section>
+            <section id="new-documents-panel" role="tabpanel" aria-labelledby="new-documents-tab" hidden>
+            <form id="new-document-form" class="catalog-settings">
+                <label for="new-document-name">Document name</label>
+                <input id="new-document-name" required maxlength="120" placeholder="Untitled document">
+                <label for="new-document-folder">Image folder</label>
+                <input id="new-document-folder" type="text" required spellcheck="false" aria-describedby="new-folder-hint">
+                <p id="new-folder-hint" class="hint">Absolute path or path relative to the application folder.</p>
+                <label><input id="import-workspace" type="checkbox"> Import previous browser workspace</label>
+                <button type="submit">Create document</button>
+            </form>
+            </section>
+        </div>
+    </dialog>
+    <dialog id="map-settings-dialog" aria-labelledby="map-settings-heading">
+        <h2 id="map-settings-heading">Coordinate system</h2>
+        <form id="map-settings" class="catalog-settings">
+            <label for="map-crs">Map CRS / EPSG code</label>
+            <input type="text" id="map-crs" placeholder="Default: first image’s CRS" spellcheck="false" maxlength="160" aria-describedby="map-settings-error">
+            <p id="map-settings-error" class="library-error" role="alert" hidden></p>
+            <button type="submit" id="apply-map-crs" class="layer-action">Apply coordinate system</button>
+            <button type="button" id="cancel-map-settings" class="layer-action">Cancel</button>
+        </form>
+    </dialog>
+    <dialog id="new-layer-dialog" aria-labelledby="new-layer-heading">
+        <h2 id="new-layer-heading">Add a layer</h2>
+        <form id="new-layer-form" class="catalog-settings">
+            <label for="new-layer-name">New layer</label>
+            <input id="new-layer-name" placeholder="Layer name" required maxlength="80">
+            <label><input type="checkbox" id="move-selected-image"> Move selected items into this layer</label>
+            <button type="submit" class="layer-action">Add layer</button>
+            <button type="button" id="cancel-new-layer" class="layer-action">Cancel</button>
+        </form>
+    </dialog>
+    <div id="point-toast" class="point-toast" role="status" aria-atomic="true"></div>
+    <div id="item-context-menu" class="item-context-menu" role="menu" hidden>
+        <button type="button" id="move-items" role="menuitem">Move to Layer…</button>
+        <button type="button" id="remove-items-menu" role="menuitem">Remove selected items</button>
+    </div>
+    <dialog id="rename-layer-dialog" aria-labelledby="rename-layer-heading">
+        <h2 id="rename-layer-heading">Rename layer</h2>
+        <form id="rename-layer-form" class="catalog-settings">
+            <label for="layer-new-name">Layer name</label><input id="layer-new-name" required maxlength="80">
+            <button type="submit">Rename</button><button id="cancel-rename-layer" type="button">Cancel</button>
+        </form>
+    </dialog>
+    <dialog id="delete-layer-dialog" aria-labelledby="delete-layer-heading">
+        <h2 id="delete-layer-heading">Delete layer</h2><p id="delete-layer-message" class="hint"></p>
+        <button id="confirm-delete-layer" type="button">Delete layer</button><button id="cancel-delete-layer" type="button">Cancel</button>
+    </dialog>
+    <dialog id="move-items-dialog" aria-labelledby="move-items-heading">
+        <h2 id="move-items-heading">Move to Layer</h2>
+        <p id="move-items-count" class="hint"></p>
+        <p id="move-items-source" class="hint"></p>
+        <p id="move-items-error" class="library-error" role="alert"></p>
+        <form id="move-items-form" class="catalog-settings">
+            <label for="destination-layer">Destination layer</label>
+            <select id="destination-layer" required></select>
+            <p id="move-items-empty" class="hint" hidden>Add another layer with [+] before moving items.</p>
+            <button id="confirm-move-items" type="submit" class="layer-action">Move items</button>
+            <button id="cancel-move-items" type="button" class="layer-action">Cancel</button>
+        </form>
+    </dialog>
+    <feature-editor id="feature-editor"></feature-editor>
+</body>
+</html>

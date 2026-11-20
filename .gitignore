@@ -1,0 +1,18 @@
+/catalog.sqlite3*
+/documents.sqlite3*
+/images/
+/catalogs/
+/catalog-settings.json
+/catalog-settings.tmp
+__pycache__/
+/tile-cache/
+/.venv/
+*.py[cod]
+
+# Added for culvert-sizing-tool repo
+.venv/
+.DS_Store
+/data/
+/documents.sqlite3*
+*.zip
+.claude/settings.local.json
