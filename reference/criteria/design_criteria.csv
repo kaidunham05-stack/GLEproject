@@ -1,0 +1,4 @@
+road_class,design_return_period_yr,check_return_period_yr,max_hw_over_d,min_freeboard_ft,max_outlet_velocity_fps,source
+Local road,25,100,PLACEHOLDER,PLACEHOLDER,15,PLACEHOLDER - default from the course culvert brief; confirm against WisDOT FDM Chapter 13 (Drainage)
+Collector,50,100,PLACEHOLDER,PLACEHOLDER,15,PLACEHOLDER - default from the course culvert brief; confirm against WisDOT FDM Chapter 13 (Drainage)
+Arterial,100,100,PLACEHOLDER,PLACEHOLDER,15,PLACEHOLDER - default from the course culvert brief; confirm against WisDOT FDM Chapter 13 (Drainage)

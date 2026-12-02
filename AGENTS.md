@@ -165,6 +165,16 @@
   coordinates. Do not imply an unknown Z datum is ellipsoidal height. Export is
   read-only, document-isolated and batched/spooled with response-owned cleanup.
 
+- Culvert → Rational Method opens the non-modal `<culvert-panel>` workflow.
+  Keep calculations in `aerial_viewer/culvert/` (SI internally, no Flask/DOM),
+  print every warning, override reason and assumption in the PDF, and recalculate
+  the report from the posted inputs so it matches the screen. Rainfall units are
+  confirmed by the user, never assumed. Coefficients and design criteria come
+  only from the cited CSVs in `reference/`; never add them to code, and keep
+  PLACEHOLDER rows flagged in the interface and report. Do not present the
+  synthetic sample IDF table as NOAA data. Culvert hydraulics (HDS-5) are not
+  implemented yet.
+
 ## Rendering and data safeguards
 
 - Source TIFFs and sidecars are read in place. Do not modify, move, delete, or

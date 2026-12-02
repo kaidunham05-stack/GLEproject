@@ -288,3 +288,40 @@ geometry, isolation, projection, Unicode/quoting and invalid/empty requests.
 ## Areas to investigate
 
 Historical review suggested checking conflicting embedded and sidecar georeferencing, and visible-tile working-set pressure with many overlapping images. Reproduce and measure against the current code before treating either as a current defect. Do not modify source imagery when investigating.
+
+
+# Culvert design (Rational Method and PDF report)
+
+- `aerial_viewer/culvert/`: calculation and report package with no Flask or
+  browser imports. Values are SI internally; `units.py` converts for display.
+  `rainfall.py` parses IDF CSVs (tidy or NOAA PFDS, with the header's site
+  latitude/longitude) and interpolates log–log; `time_of_concentration.py`
+  implements TR-55 segments; `reference.py` loads the cited CSVs in `reference/`
+  (C, Cf, design criteria; PLACEHOLDER rows reported, missing files or columns
+  stop the calculation); `rational.py` computes composite C and Q with no built-in
+  coefficients; `geometry.py` computes planar polygon areas and
+  WGS84 coordinates; `design.py` combines them into one result dictionary used
+  by both the interface and the report; `project.py` resolves the project
+  folder, dataset status, saved inputs and safe output/rainfall paths;
+  `figures.py` (matplotlib) and `report.py` (reportlab) write the PDF.
+- `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured
+  area's extent with the tile renderer, so the report's site map does not depend
+  on the browser view; the browser capture is only a fallback.
+- `aerial_viewer/culvert_routes.py`: `/api/culvert/options`, `/project` (GET
+  inspect, POST save), `/rational`, `/report` and `/output`. The report endpoint
+  recalculates from the posted inputs, so the PDF matches the screen.
+- `static/culvert-panel.js`: autonomous `<culvert-panel>` element owning the
+  non-modal workflow window, drafts and listeners. Configure `request`,
+  `mapState` (current measurement, last clicked point, CRS) and `captureMap`
+  (`ImageMap.capture()`: raster + saved vectors, without temporary overlays).
+  `static/culvert-units.js` mirrors display-unit conversions for unit toggles.
+- The project folder defaults to the application folder (`data/`, `reference/`,
+  `output/`), or `sample-project/` until `data/rainfall/` exists. A project's own
+  `reference/` folder overrides the application's.
+- Culvert inputs are stored in `<project>/culvert-project.json`, not in viewer
+  documents. Project `output/` files and saved inputs are runtime data.
+- Routes live under `/api/culvert/...` rather than the `/api/documents/<id>/...`
+  form suggested in `requirements/Miscellaneous.md` §6, because the workflow is not
+  yet tied to document features (polygons are a later phase).
+- Tests: `tests/test_culvert.py` (hand-computed equations, worked example, API,
+  path guards) and `tests/culvert-units.test.mjs`.

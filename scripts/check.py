@@ -25,12 +25,30 @@ PYTHON_CONTRACTS = {
     "aerial_viewer/vector_lod.py": {"tests/test_features.py"},
     "aerial_viewer/catalog.py": {"tests/test_catalog.py"},
     "aerial_viewer/imagery.py": {"tests/test_catalog.py"},
+    "aerial_viewer/culvert_routes.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert_imagery.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/__init__.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/units.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/rainfall.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/time_of_concentration.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/rational.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/geometry.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/design.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/project.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/figures.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/report.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/reference.py": {"tests/test_culvert.py"},
+    "reference/hydrology/runoff_coefficients.csv": {"tests/test_culvert.py"},
+    "reference/criteria/frequency_factors.csv": {"tests/test_culvert.py"},
+    "reference/criteria/design_criteria.csv": {"tests/test_culvert.py"},
+    "sample-project/data/rainfall/synthetic_idf.csv": {"tests/test_culvert.py"},
 }
 UI_CONTRACTS = {
     "static/features.js": {"tests/feature-editor.test.mjs", "tests/feature-viewport.test.mjs", "tests/feature-selection.test.mjs", "tests/map-selection.test.mjs", "tests/selection-properties.test.mjs"},
     "static/viewer.js": {"tests/feature-editor.test.mjs", "tests/application-menu.test.mjs", "tests/documents-ui.test.mjs", "tests/item-selection.test.mjs", "tests/drawing-tools.test.mjs", "tests/point-export.test.mjs", "tests/map-selection.test.mjs", "tests/selection-properties.test.mjs"},
     "templates/index.html": {"tests/application-menu.test.mjs", "tests/feature-editor.test.mjs", "tests/point-export.test.mjs", "tests/selection-properties.test.mjs"},
     "static/viewer.css": set(),
+    "static/culvert-panel.js": {"tests/culvert-units.test.mjs", "tests/culvert-messages.test.mjs"},
 }
 
 

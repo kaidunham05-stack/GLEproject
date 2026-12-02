@@ -53,6 +53,7 @@ export class ImageMap {
         this.resolution = 1;
         this.point = null;
         this.measurement = null;
+        this.watershedOutline = null;
         this.addingPoint = false;
         this.documentPoints = [];
         this.selectedPointIds = new Set();
@@ -434,6 +435,71 @@ export class ImageMap {
 
     }
 
+    /**
+     * Dashed outline of the drainage area captured by the culvert workflow.
+     * Unlike a measurement it stays visible after Esc, so the report's area is clear.
+     */
+    drawWatershedOutline(viewWest, viewNorth) {
+
+        const screen = (point) => [(point[0] - viewWest) / this.resolution, (viewNorth - point[1]) / this.resolution];
+        const points = this.watershedOutline.points.map(screen);
+        const context = this.context;
+        context.save();
+        context.beginPath();
+        context.moveTo(...points[0]);
+
+        for (const point of points.slice(1)) {
+
+            context.lineTo(...point);
+
+        }
+
+        context.closePath();
+        context.fillStyle = "rgba(155, 220, 135, 0.35)";
+        context.fill();
+        context.setLineDash([8, 5]);
+        context.lineWidth = 2.5;
+        context.strokeStyle = "#ffffff";
+        context.stroke();
+        context.lineWidth = 1.5;
+        context.strokeStyle = "#0b4f6c";
+        context.stroke();
+        context.restore();
+
+    }
+
+    /**
+     * Composite the imagery and saved vectors (without temporary overlays) for a report figure.
+     *
+     * @returns {{image: string, extent: number[]}|null} PNG data URL and [west, south, east, north].
+     */
+    capture() {
+
+        const width = this.canvas.clientWidth;
+        const height = this.canvas.clientHeight;
+
+        if (!this.view || !width || !height) return null;
+
+        const [west, north] = this.mapPoint([0, 0]);
+        const [east, south] = this.mapPoint([width, height]);
+        const composite = document.createElement("canvas");
+        const sources = this.layered ? [this.rasterCanvas, this.featureCanvas] : [this.canvas];
+        composite.width = sources[0].width || Math.round(width);
+        composite.height = sources[0].height || Math.round(height);
+        const context = composite.getContext("2d");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, composite.width, composite.height);
+
+        for (const source of sources) {
+
+            if (source.width && source.height) context.drawImage(source, 0, 0, composite.width, composite.height);
+
+        }
+
+        return {image: composite.toDataURL("image/png"), extent: [west, south, east, north]};
+
+    }
+
     paint() {
 
         this.frame = null;
@@ -530,6 +596,10 @@ export class ImageMap {
         if (this.point) this.drawPoint(viewWest, viewNorth);
 
         if (this.measurement) drawMeasurement(this.context, this.measurement, viewWest, viewNorth, this.resolution);
+
+        const showWatershed = this.watershedOutline && this.watershedOutline.crs === this.view?.definition;
+
+        if (showWatershed) this.drawWatershedOutline(viewWest, viewNorth);
 
     }
 

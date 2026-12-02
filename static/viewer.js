@@ -1,6 +1,7 @@
 import "./feature-editor.js";
 import "./application-menu.js";
 import "./selection-properties.js";
+import "./culvert-panel.js";
 
 /**
  * Connect the catalog, floating controls, saved view, and coordinate clipboard.
@@ -46,6 +47,7 @@ panelLayoutObserver.observe(elements.stage);
 let mapInfo = null;
 let activeRoot = "";
 let selectedPoint = null;
+let lastMapPoint = null;
 let selectedLayer = null;
 let selectedIds = new Set();
 let selectionAnchor = null;
@@ -148,6 +150,7 @@ function saveView() {
 function showPoint(point) {
 
     selectedPoint = point ? [...point.map((value) => coordinateText(value, mapInfo.crs)), "0.0"] : null;
+    lastMapPoint = point ? [point[0], point[1]] : null;
     const status = elements["last-point"];
 
     if (!selectedPoint) {
@@ -263,6 +266,7 @@ function syncMap() {
     elements["fit-all"].disabled = !visible;
     elements["measure-button"].disabled = !libraryReady || !hasLayers;
     elements["add-button"].disabled = !libraryReady || !mapInfo || !groups.length;
+    elements["culvert-button"].disabled = !libraryReady;
     elements.stage.classList.toggle("ready", hasLayers);
     viewer.setLayers(hasLayers ? mapInfo : null, rendered);
     featureController?.syncGroups();
@@ -1402,6 +1406,30 @@ documentSession = setupDocuments({
         return loaded;
 
     },
+});
+
+elements["culvert-panel"].configure({
+    request: apiRequest,
+    mapState: () => mapInfo ? {measurement: viewer.measurement, lastPoint: lastMapPoint, crs: mapInfo.definition, crsUnits: mapInfo.crs.units} : null,
+    showWatershed: (points, crs) => {
+
+        viewer.watershedOutline = points ? {points, crs} : null;
+        viewer.redraw();
+
+    },
+    captureMap: () => {
+
+        const capture = mapInfo ? viewer.capture() : null;
+
+        return capture ? {...capture, units: mapInfo.crs.units, crs: mapInfo.crs.label} : null;
+
+    },
+});
+elements["open-culvert-design"].addEventListener("click", () => {
+
+    elements["culvert-menu"].hidePopover();
+    elements["culvert-panel"].open();
+
 });
 
 pointExporter = new PointExporter({elements, session: () => documentSession, selection: () => featureController.selectionState.payload(), activeGroup: () => groups.find((group) => group.id === activeGroupId), summary: () => featureController.summary, ready: () => libraryReady && !busy});
