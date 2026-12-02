@@ -347,58 +347,63 @@ when needed. [GDAL GeoTIFF georeferencing](https://gdal.org/en/stable/drivers/ra
 ## Culvert peak flow and PDF report
 
 **Culvert → Rational Method peak flow & report…** opens a movable workflow
-window beside the map. It implements the Rational Method and PDF report parts of
-`requirements/` (DataInputs, Interface, Outputs, Miscellaneous). DEM watershed
-delineation, the NRCS TR-55 peak-flow method and HDS-5 culvert hydraulics are not
-in this version; the report states this.
+window beside the map. It implements the rainfall, time of concentration,
+Rational Method and PDF report phases of `requirements/` (Miscellaneous.md §3,
+phases 2, 3, 4 and 6). Polygon features, HDS-5 culvert sizing, DEM, soils and
+the NRCS method are not built yet; the report says so.
 
 Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalculation):
 
-1. **Project** – name, project data folder (default `sample-project`), unit
-   system (US customary or SI; toggling converts the values already typed) and
-   road classification (default return period: local 25-yr, collector 50-yr,
-   arterial 100-yr). The dataset checklist shows Loaded/Missing status.
+1. **Project** – name, project folder (blank = the application folder, or
+   `sample-project` until `data/rainfall/` exists), US/SI units (toggling converts
+   typed values) and road class from `reference/criteria/design_criteria.csv`.
+   The checklist shows each dataset and reference table as Loaded or Missing.
 2. **Drainage area** – draw the watershed with **Measure → Area**, then press
    **Use measured area** before Esc. A plain left-click on the crossing followed by
    **Use last clicked point as culvert** sets the outlet. Or enter the area.
-   Use a projected CRS in metres or feet; Web Mercator areas are flagged.
-3. **Land cover** – percent of area per surface with C (HEC-22 Table 3-1;
-   defaults are range midpoints). Rows must total 100%.
-4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2), shallow
-   concentrated (paved/unpaved) and channel (Manning n, hydraulic radius).
-   Minimum 5 min; optional override with a reason.
-5. **Design storm** – rainfall table from `<project>/data/rainfall/`, units
-   confirmation, return period, optional P2 and intensity override with a reason.
+   Use a projected CRS (EPSG:7599 for Dane County); Web Mercator is flagged.
+3. **Land cover** – percent of area per land cover. C comes from
+   `reference/hydrology/runoff_coefficients.csv`; edited values are reported.
+4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2, 100 ft
+   default limit), shallow concentrated (paved/unpaved) and channel (Manning n,
+   hydraulic radius). Minimum 5 min; optional override with a reason.
+5. **Design storm** – intensity table and optional depth table from
+   `data/rainfall/`, units confirmation, return period (a reason is required
+   when it differs from the road class default), P2 and intensity override.
 6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
    Q = Ku·(Cf·C)·i·A with the substituted values and any warnings.
 7. **Report** – title, prepared by, date and notes, then **Generate Report**.
-   The PDF is written to `<project>/output/<ProjectName>_Culvert_Report.pdf`
-   with `watershed.geojson`; **Open PDF** shows it in a new tab.
+   Files go to `<project>/output/`: `<name>_culvert_report_<YYYY-MM-DD>.pdf`,
+   `results.csv` (Outputs.md §6.1; culvert columns blank for now) and
+   `watershed.geojson`.
 
 **Save project** writes the inputs to `<project>/culvert-project.json`;
 **Load saved inputs** appears when you check a folder that has one.
 
-The PDF contains the title block and summary, a location map (captured imagery,
-watershed, culvert marker, scale bar, north arrow and legend), watershed and land
-cover tables, step-by-step Tc, intensity interpolation, Cf and Q calculations,
-an IDF chart with the design point, warnings, assumptions, data sources, design
-references, limitations and the tool version. It is recalculated from the same
-inputs as the screen, so the values match.
+The PDF has a summary, location map (imagery, watershed, culvert marker, scale
+bar, north arrow, legend), watershed and land cover tables, step-by-step Tc,
+intensity, Cf and Q, an IDF chart with the design point, warnings, PLACEHOLDER
+reference rows, assumptions, data sources and references, with "Page X of Y",
+the date and "Prepared by" in the footer. Values are rounded as in Outputs.md §4
+for display only. The report is recalculated from the same inputs as the screen.
 
-### Rainfall tables
+### Rainfall and reference data
 
-Put CSV files in `<project>/data/rainfall/`. Two layouts are read:
+- `data/rainfall/intensity_in_per_hr.csv` and `data/rainfall/depth_in.csv`:
+  NOAA Atlas 14 PFDS CSV downloads (DataInputs.md §6 and §14.2). Units and the
+  site latitude/longitude are read from the header; a warning appears when the
+  culvert is more than 10 miles from that point. P2 comes from the depth table.
+  A tidy CSV (`duration_min,return_period_yr,intensity_in_per_hr`) also works.
+- `reference/hydrology/runoff_coefficients.csv`, `reference/criteria/frequency_factors.csv`
+  and `reference/criteria/design_criteria.csv` (DataInputs.md §9). Every row has a
+  `source`. The runoff coefficients and frequency factors are transcribed from
+  FHWA HEC-22 Tables 3-1 and 3-2 (C is the midpoint of each range; confirm or
+  replace with WisDOT FDM Chapter 13 values). The design criteria rows are
+  `PLACEHOLDER` until the team sources them; the tool and report flag them.
 
-- NOAA Atlas 14 PFDS CSV export (precipitation *intensity* or *depth*, English or
-  metric). Units are detected from the header.
-- Tidy CSV: `duration_min,return_period_yr,intensity_in_per_hr` (or
-  `intensity_mm_per_hr`, `depth_in`, `depth_mm`). A plain `intensity` column has
-  no units, so you must choose them.
-
-The user always confirms the units before calculating. Intensities are
-interpolated on log–log axes between tabulated durations and are never
-extrapolated. `sample-project/data/rainfall/synthetic_idf.csv` is synthetic test
-data (not NOAA values); do not use it for design.
+The user always confirms rainfall units before calculating. Intensities are
+interpolated on log–log axes and never extrapolated. `sample-project/` holds a
+synthetic test table (not NOAA data) for trying the tool without downloads.
 
 ### Worked example (check by hand)
 
@@ -412,13 +417,11 @@ Q = 1.0083 × 0.395 × 5.58 × 10.0 = **22.2 ft³/s** (0.63 m³/s). The 1.0083 f
 converts ac·in/h to ft³/s exactly (it is often rounded to 1.0). This example is
 `WorkedExampleTests` in `tests/test_culvert.py`.
 
-Dependencies for the report: `matplotlib` (figures) and `reportlab` (PDF), both
-in `requirements.txt`. Install them in the existing environment with
-`python -m pip install -r requirements.txt`. Without them the app still runs and
-**Generate Report** explains what to install.
+Report dependencies: `matplotlib` and `reportlab` (in `requirements.txt`).
+Install with `python -m pip install -r requirements.txt` in the environment that
+runs `app.py`; without them **Generate Report** explains what to install.
 
-The tool provides preliminary sizing for educational and planning purposes; final
-design must be reviewed and sealed by a licensed professional engineer.
+This is a design support calculation, not a stamped or final design.
 
 ## Verify
 

@@ -294,9 +294,12 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
 
 - `aerial_viewer/culvert/`: calculation and report package with no Flask or
   browser imports. Values are SI internally; `units.py` converts for display.
-  `rainfall.py` parses IDF CSVs (tidy or NOAA PFDS) and interpolates log–log;
-  `time_of_concentration.py` implements TR-55 segments; `rational.py` holds
-  HEC-22 C ranges, Cf and Q; `geometry.py` computes planar polygon areas and
+  `rainfall.py` parses IDF CSVs (tidy or NOAA PFDS, with the header's site
+  latitude/longitude) and interpolates log–log; `time_of_concentration.py`
+  implements TR-55 segments; `reference.py` loads the cited CSVs in `reference/`
+  (C, Cf, design criteria; PLACEHOLDER rows reported, missing files or columns
+  stop the calculation); `rational.py` computes composite C and Q with no built-in
+  coefficients; `geometry.py` computes planar polygon areas and
   WGS84 coordinates; `design.py` combines them into one result dictionary used
   by both the interface and the report; `project.py` resolves the project
   folder, dataset status, saved inputs and safe output/rainfall paths;
@@ -309,7 +312,13 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   `mapState` (current measurement, last clicked point, CRS) and `captureMap`
   (`ImageMap.capture()`: raster + saved vectors, without temporary overlays).
   `static/culvert-units.js` mirrors display-unit conversions for unit toggles.
+- The project folder defaults to the application folder (`data/`, `reference/`,
+  `output/`), or `sample-project/` until `data/rainfall/` exists. A project's own
+  `reference/` folder overrides the application's.
 - Culvert inputs are stored in `<project>/culvert-project.json`, not in viewer
   documents. Project `output/` files and saved inputs are runtime data.
+- Routes live under `/api/culvert/...` rather than the `/api/documents/<id>/...`
+  form suggested in `requirements/Miscellaneous.md` §6, because the workflow is not
+  yet tied to document features (polygons are a later phase).
 - Tests: `tests/test_culvert.py` (hand-computed equations, worked example, API,
   path guards) and `tests/culvert-units.test.mjs`.

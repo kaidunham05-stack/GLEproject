@@ -36,6 +36,10 @@ PYTHON_CONTRACTS = {
     "aerial_viewer/culvert/project.py": {"tests/test_culvert.py"},
     "aerial_viewer/culvert/figures.py": {"tests/test_culvert.py"},
     "aerial_viewer/culvert/report.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert/reference.py": {"tests/test_culvert.py"},
+    "reference/hydrology/runoff_coefficients.csv": {"tests/test_culvert.py"},
+    "reference/criteria/frequency_factors.csv": {"tests/test_culvert.py"},
+    "reference/criteria/design_criteria.csv": {"tests/test_culvert.py"},
     "sample-project/data/rainfall/synthetic_idf.csv": {"tests/test_culvert.py"},
 }
 UI_CONTRACTS = {

@@ -6,17 +6,21 @@ The returned dictionary is the single source for both the interface and the PDF,
 so the report always matches the values shown on screen.
 """
 
+from math import asin, cos, radians, sin, sqrt
+
 from .geometry import area_distortion_warning, crs_label, polygon_area_m2, to_wgs84
-from .rational import FREQUENCY_FACTOR_SOURCE, RATIONAL_MAX_AREA_M2, RUNOFF_COEFFICIENTS, composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
+from .rational import RATIONAL_MAX_AREA_M2, composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
 from .time_of_concentration import MINIMUM_RATIONAL_TC_MINUTES, time_of_concentration
 from .units import QUANTITIES, DisplayUnits, normalize_unit_system
 from . import TOOL_NAME, TOOL_VERSION
 
 
-ROAD_TYPE_RETURN_PERIODS = {"local": 25, "collector": 50, "arterial": 100}
-ROAD_TYPE_LABELS = {"local": "Local road", "collector": "Collector", "arterial": "Arterial"}
 SUPPORTED_RETURN_PERIODS = [2, 5, 10, 25, 50, 100]
 FLOW_DIGITS = {"US": 1, "SI": 2}
+RAINFALL_POINT_WARNING_KM = 10 * 1.609344
+# Road class keys saved by the first version of the workflow (culvert-project.json).
+LEGACY_ROAD_CLASSES = {"local": "Local road", "collector": "Collector", "arterial": "Arterial"}
+EARTH_RADIUS_KM = 6371.0
 
 
 def number(value, name, allow_empty=False):
@@ -87,22 +91,62 @@ def drainage_area(watershed, units, warnings):
     return units.to_si("area", area), "Entered by user"
 
 
-def land_cover_warnings(entries, rows):
+def land_cover_warnings(entries, rows, reference):
+    """
+    Flag C values that differ from, or fall outside, the cited reference table.
+    """
 
-    ranges = {key: (low, high) for key, _, low, high in RUNOFF_COEFFICIENTS}
     warnings = []
 
     for entry, row in zip(entries, rows):
 
-        limits = ranges.get(row.get("key"))
-        outside_range = limits is not None and not limits[0] <= entry.runoff_coefficient <= limits[1]
+        listed = reference.coefficient(row.get("key") or row.get("label"))
 
-        if outside_range: warnings.append(f"Runoff coefficient {entry.runoff_coefficient:.2f} for '{entry.label}' is outside the HEC-22 range {limits[0]:.2f}–{limits[1]:.2f}.")
+        if listed is None:
+
+            warnings.append(f"Runoff coefficient {entry.runoff_coefficient:.2f} for '{entry.label}' is not from the reference table (entered by user).")
+            continue
+
+        outside_range = listed["low"] is not None and not listed["low"] <= entry.runoff_coefficient <= listed["high"]
+        edited = listed["c"] is not None and abs(listed["c"] - entry.runoff_coefficient) > 1e-9
+
+        if outside_range:
+
+            warnings.append(f"Runoff coefficient {entry.runoff_coefficient:.2f} for '{entry.label}' is outside the cited range {listed['low']:.2f}–{listed['high']:.2f}.")
+
+        elif edited:
+
+            warnings.append(f"Runoff coefficient for '{entry.label}' was changed from the reference value {listed['c']:.2f} to {entry.runoff_coefficient:.2f} by the user.")
 
     return warnings
 
 
-def rainfall_depth_for_sheet_flow(storm, units, idf_table):
+def distance_km(latitude_1, longitude_1, latitude_2, longitude_2):
+    """
+    Great-circle (haversine) distance between two WGS84 points.
+    """
+
+    delta_latitude = radians(latitude_2 - latitude_1)
+    delta_longitude = radians(longitude_2 - longitude_1)
+    haversine = sin(delta_latitude / 2) ** 2 + cos(radians(latitude_1)) * cos(radians(latitude_2)) * sin(delta_longitude / 2) ** 2
+
+    return 2 * EARTH_RADIUS_KM * asin(sqrt(haversine))
+
+
+def rainfall_point_warning(table, location):
+
+    known_point = table is not None and table.latitude is not None and table.longitude is not None and location is not None
+
+    if not known_point: return None
+
+    separation = distance_km(table.latitude, table.longitude, location["latitude"], location["longitude"])
+
+    if separation <= RAINFALL_POINT_WARNING_KM: return None
+
+    return f"The culvert is {separation / 1.609344:.1f} miles from the NOAA rainfall point ({table.latitude:.4f}, {table.longitude:.4f}); download rainfall for the site (limit 10 miles)."
+
+
+def rainfall_depth_for_sheet_flow(storm, units, idf_table, depth_table):
     """
     Find the 2-year 24-hour rainfall P2 that TR-55 sheet flow needs.
     """
@@ -111,9 +155,11 @@ def rainfall_depth_for_sheet_flow(storm, units, idf_table):
 
     if entered is not None: return units.to_si("depth", entered), "Entered by user"
 
-    table_has_value = idf_table is not None and idf_table.has_return_period(2) and idf_table.durations[-1] >= 1440
+    for table in (depth_table, idf_table):
 
-    if table_has_value: return idf_table.depth_mm(2, 1440), f"{idf_table.source} (2-year, 24-hour)"
+        table_has_value = table is not None and table.has_return_period(2) and table.durations[-1] >= 1440
+
+        if table_has_value: return table.depth_mm(2, 1440), f"{table.source} (2-year, 24-hour)"
 
     return None, None
 
@@ -174,10 +220,15 @@ def location_details(outlet):
     return {"x": float(x), "y": float(y), "crs": crs_label(definition), "longitude": longitude, "latitude": latitude}
 
 
-def design_rational(inputs, idf_table=None):
+def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
     """
     Return every value, step, warning and assumption of a Rational Method design.
+
+    ``reference`` holds the cited coefficient and criteria tables; without it the
+    calculation stops, because coefficients are never built into the code.
     """
+
+    if reference is None: raise ValueError("Reference tables are missing. Add the reference/ folder (runoff coefficients, frequency factors, design criteria).")
 
     inputs = inputs or {}
     project = inputs.get("project") or {}
@@ -190,18 +241,25 @@ def design_rational(inputs, idf_table=None):
     land_cover_rows = inputs.get("landCover") or []
     entries = parse_land_cover(land_cover_rows)
     C = composite_runoff_coefficient(entries)
-    warnings.extend(land_cover_warnings(entries, land_cover_rows))
+    warnings.extend(land_cover_warnings(entries, land_cover_rows, reference))
 
-    road_type = project.get("roadType") or "local"
+    road_class = project.get("roadType") or reference.design_criteria[0]["road_class"]
+    road_class = LEGACY_ROAD_CLASSES.get(road_class, road_class)
+    criteria = reference.criteria(road_class)
+
+    if criteria is None: raise ValueError(f"Road class '{road_class}' is not in reference/criteria/design_criteria.csv.")
+
     storm = inputs.get("storm") or {}
-    default_period = ROAD_TYPE_RETURN_PERIODS.get(road_type, 25)
+    default_period = criteria["design_return_period_yr"]
+
+    if criteria["placeholder"]: warnings.append(f"Design criteria for '{road_class}' are a PLACEHOLDER row ({criteria['source']}); the {default_period:g}-year default is not yet confirmed.")
     return_period = number(storm.get("returnPeriod") or default_period, "Design return period")
 
     if return_period <= 0: raise ValueError("Design return period must be positive.")
 
     flow_path = inputs.get("flowPath") or {}
     segments = [convert_segment(segment, units) for segment in flow_path.get("segments") or []]
-    P2_mm, P2_source = rainfall_depth_for_sheet_flow(storm, units, idf_table)
+    P2_mm, P2_source = rainfall_depth_for_sheet_flow(storm, units, idf_table, depth_table)
     needs_sheet_rainfall = any(segment["type"] == "sheet" for segment in segments) and P2_mm is None
 
     if needs_sheet_rainfall: raise ValueError("Sheet flow needs the 2-year 24-hour rainfall depth. Enter it, or use a rainfall table that includes the 2-year 24-hour value.")
@@ -209,11 +267,21 @@ def design_rational(inputs, idf_table=None):
     Tc = time_of_concentration(segments, P2_mm, flow_path.get("overrideMinutes"), flow_path.get("overrideReason"))
     warnings.extend(Tc.warnings)
     rainfall = design_intensity(storm, return_period, Tc.used_minutes, units, idf_table, warnings)
-    peak = rational_peak_flow(C, rainfall["intensity"], area_m2, return_period)
+    frequency = reference.frequency_factor(return_period)
+    peak = rational_peak_flow(C, rainfall["intensity"], area_m2, frequency["cf"])
+    location = location_details(inputs.get("outlet"))
+    distance_warning = rainfall_point_warning(idf_table, location)
+
+    if distance_warning: warnings.append(distance_warning)
+
+    if return_period != default_period:
+
+        reason = str(storm.get("returnPeriodReason") or "").strip()
+        warnings.append(f"Design return period {return_period:g} years differs from the {default_period:g}-year criteria for {road_class}" + (f" ({reason})." if reason else "; no reason entered."))
 
     exceeds_rational_range = area_m2 > RATIONAL_MAX_AREA_M2
 
-    if exceeds_rational_range: warnings.append(f"Drainage area {units.text('area', area_m2)} exceeds the about 80 ha (200 ac) recommended for the Rational Method. Consider the NRCS TR-55 method (not available in this version).")
+    if exceeds_rational_range: warnings.append(f"Drainage area {units.text('area', area_m2)} exceeds the 200 ac (81 ha) maximum for the Rational Method. Use the NRCS TR-55 method (not available in this version).")
 
     if peak.capped: warnings.append(f"Cf × C = {peak.C * peak.Cf:.3f} exceeds 1.0 and was limited to 1.0 (HEC-22).")
 
@@ -221,8 +289,8 @@ def design_rational(inputs, idf_table=None):
 
     assumptions.extend([
         "Rational Method: rainfall intensity is uniform over the drainage area for a duration equal to the time of concentration.",
-        f"Frequency factor Cf from {FREQUENCY_FACTOR_SOURCE}; the product Cf × C is limited to 1.0.",
-        "Default runoff coefficients are the midpoints of the HEC-22 Table 3-1 ranges; values entered by the user are labelled as such.",
+        f"Frequency factor Cf = {frequency['cf']:.2f} from {frequency['source']}; the product Cf × C is limited to 1.0.",
+        "Runoff coefficients come from reference/hydrology/runoff_coefficients.csv with the source of each row; values entered by the user are labelled as such.",
         "Time of concentration by the NRCS TR-55 segmental method (sheet, shallow concentrated and channel flow).",
         "Rainfall intensity is interpolated linearly between tabulated durations on log–log axes; values are not extrapolated.",
         "Calculations are performed in SI units and converted for display; US results include the exact 1.008 acre·in/h to ft³/s factor.",
@@ -256,7 +324,7 @@ def design_rational(inputs, idf_table=None):
     intensity_display = units.from_si("intensity", rainfall["intensity"])
     unit_factor = us_unit_factor() if unit_system == "US" else 1 / 360
     unit_factor_text = f"{unit_factor:.4f}" if unit_system == "US" else "1/360"
-    substitution = f"Q = {unit_factor_text} × {peak.CCf:.3f} × {intensity_display:.2f} {units.label('intensity')} × {total_display_area:.3f} {units.label('area')}"
+    substitution = f"Q = {unit_factor_text} × {peak.CCf:.3f} × {intensity_display:.2f} {units.label('intensity')} × {total_display_area:.2f} {units.label('area')}"
     flow_digits = FLOW_DIGITS[unit_system]
 
     lower = rainfall["lower"]
@@ -279,10 +347,10 @@ def design_rational(inputs, idf_table=None):
             "preparedBy": str(project.get("preparedBy") or "").strip(),
             "date": str(project.get("date") or "").strip(),
             "notes": str(project.get("notes") or "").strip(),
-            "roadType": road_type,
-            "roadTypeLabel": ROAD_TYPE_LABELS.get(road_type, road_type),
+            "roadType": road_class,
+            "roadTypeLabel": road_class,
         },
-        "location": location_details(inputs.get("outlet")),
+        "location": location,
         "watershed": {
             "area": total_display_area,
             "areaSI": area_m2,
@@ -325,6 +393,11 @@ def design_rational(inputs, idf_table=None):
             "substitution": substitution,
         },
         "idf": idf_curves(idf_table, units),
+        "rainfallPoint": {"latitude": idf_table.latitude, "longitude": idf_table.longitude} if idf_table is not None and idf_table.latitude is not None else None,
+        "frequencySource": frequency["source"],
+        "criteriaSource": criteria["source"],
+        "placeholders": reference.placeholders,
+        "referenceFiles": reference.files(),
         "warnings": warnings,
         "assumptions": assumptions,
     }

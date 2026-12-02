@@ -6,6 +6,7 @@ needed to reproduce the calculation is printed, so the PDF can be read without
 the tool or its data files.
 """
 
+import csv
 from datetime import datetime
 from io import BytesIO
 import json
@@ -18,6 +19,7 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import inch
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import CondPageBreak, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
@@ -25,12 +27,12 @@ from reportlab.platypus import CondPageBreak, Image, KeepTogether, PageBreak, Pa
 from .figures import idf_chart, location_map
 from .geometry import to_wgs84
 from .project import output_folder, safe_file_stem
-from .rational import FREQUENCY_FACTOR_SOURCE, RUNOFF_COEFFICIENT_SOURCE
+from .units import CUBIC_METERS_PER_CUBIC_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
 
 
 FONT = "ReportSans"
 BOLD_FONT = "ReportSans-Bold"
-LIMITATION = "This tool provides preliminary sizing for educational and planning purposes. Final design must be reviewed and sealed by a licensed professional engineer and must satisfy the governing agency's drainage criteria. Results are only as accurate as the input data resolution."
+LIMITATION = "This is a design support calculation, not a stamped or final design. The tool provides preliminary sizing for educational and planning purposes. Final design must be reviewed and sealed by a licensed professional engineer and must satisfy the governing agency's drainage criteria. Results are only as accurate as the input data resolution."
 REFERENCES = [
     "Federal Highway Administration (2009, rev. 2013). Urban Drainage Design Manual, Hydraulic Engineering Circular No. 22, 3rd ed. (HEC-22), FHWA-NHI-10-009. Rational Method (§3.2.1), runoff coefficients (Table 3-1) and frequency factors (Table 3-2).",
     "USDA Natural Resources Conservation Service (1986). Urban Hydrology for Small Watersheds, Technical Release 55 (TR-55), 2nd ed. Time of concentration (Chapter 3, Table 3-1, Figure 3-1, Appendix F).",
@@ -142,12 +144,43 @@ def figure(png, width, caption, style):
     return KeepTogether([image, Spacer(1, 3), Paragraph(text(caption), style["caption"]), Spacer(1, 6)])
 
 
+class NumberedCanvas(Canvas):
+    """
+    Defer page decoration until the page count is known, for "Page X of Y".
+    """
+
+    decorate = None
+
+    def __init__(self, *arguments, **keywords):
+
+        super().__init__(*arguments, **keywords)
+        self.saved_pages = []
+
+    def showPage(self):
+
+        self.saved_pages.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+
+        total = len(self.saved_pages)
+
+        for state in self.saved_pages:
+
+            self.__dict__.update(state)
+            self.decorate(self, self._pageNumber, total)
+            super().showPage()
+
+        super().save()
+
+
 def page_decorations(design, produced):
 
     project_name = design["project"]["title"] or design["project"]["name"] or "Culvert project"
     tool = f'{design["tool"]["name"]} v{design["tool"]["version"]}'
+    prepared_by = design["project"]["preparedBy"] or "—"
 
-    def decorate(canvas, document):
+    def decorate(canvas, page, total):
 
         canvas.saveState()
         canvas.setFont(FONT, 7.5)
@@ -156,8 +189,8 @@ def page_decorations(design, produced):
         canvas.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.5 * inch, "Drainage Culvert Design Report – Peak Flow")
         canvas.line(MARGIN, PAGE_HEIGHT - 0.55 * inch, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.55 * inch)
         canvas.line(MARGIN, 0.6 * inch, PAGE_WIDTH - MARGIN, 0.6 * inch)
-        canvas.drawString(MARGIN, 0.45 * inch, f"{tool} · Produced {produced}")
-        canvas.drawRightString(PAGE_WIDTH - MARGIN, 0.45 * inch, f"Page {document.page}")
+        canvas.drawString(MARGIN, 0.45 * inch, f"{produced} · Prepared by {prepared_by} · {tool}")
+        canvas.drawRightString(PAGE_WIDTH - MARGIN, 0.45 * inch, f"Page {page} of {total}")
         canvas.restoreState()
 
     return decorate
@@ -201,8 +234,8 @@ def summary_section(design, produced, style):
     summary_rows = [
         [Paragraph("Design summary", summary_heading_style), ""],
         ["Design return period", f'{storm["returnPeriod"]:g} years'],
-        ["Drainage area", f'{fixed(design["watershed"]["area"], 3)} {units["area"]}'],
-        ["Composite runoff coefficient", f'C = {peak["C"]:.3f}; Cf = {peak["Cf"]:.2f}; Cf·C = {peak["CCf"]:.3f}'],
+        ["Drainage area", f'{fixed(design["watershed"]["area"], 2)} {units["area"]}'],
+        ["Composite runoff coefficient", f'C = {peak["C"]:.2f}; Cf = {peak["Cf"]:.2f}; Cf·C = {peak["CCf"]:.2f}'],
         ["Time of concentration", f'{storm["duration"]:.1f} min'],
         ["Design rainfall intensity", f'{storm["intensity"]:.2f} {units["intensity"]}'],
         ["Design peak flow (Q)", peak["QText"]],
@@ -250,7 +283,7 @@ def watershed_section(design, map_png, style):
     slope = watershed["averageSlope"]
     rows = [
         ["Characteristic", "Value", "Source"],
-        ["Drainage area", f'{fixed(watershed["area"], 3)} {units["area"]}', watershed["areaSource"]],
+        ["Drainage area", f'{fixed(watershed["area"], 2)} {units["area"]}', watershed["areaSource"]],
         ["Longest flow path length", f'{fixed(watershed["flowLength"], 0)} {units["length"]}' if watershed["flowLength"] else "—", "Sum of flow-path segments (Section 4)"],
         ["Average flow path slope", f"{slope * 100:.2f}%" if slope is not None else "—", "Length-weighted segment slopes"],
         ["Elevation range", "Not available", "No DEM is used in this version"],
@@ -270,15 +303,15 @@ def land_cover_section(design, style):
 
     for row in land_cover["rows"]:
 
-        rows.append([row["label"], fixed(row["area"], 3), f'{row["percent"]:.1f}%', coefficient(row["c"]), f'{row["c"] * row["percent"] / 100:.3f}', row["source"]])
+        rows.append([row["label"], fixed(row["area"], 2), f'{row["percent"]:.1f}%', f'{row["c"]:.2f}', f'{row["c"] * row["percent"] / 100:.3f}', row["source"]])
 
     total_area = sum(row["area"] for row in land_cover["rows"])
     total_percent = sum(row["percent"] for row in land_cover["rows"])
-    rows.append(["Composite", fixed(total_area, 3), f"{total_percent:.1f}%", "", f'{land_cover["C"]:.3f}', "Σ(Cj × Aj) / ΣA"])
+    rows.append(["Composite", fixed(total_area, 2), f"{total_percent:.1f}%", f'{land_cover["C"]:.2f}', f'{land_cover["C"]:.3f}', "Σ(Cj × Aj) / ΣA"])
     widths = [1.75 * inch, 0.85 * inch, 0.65 * inch, 0.45 * inch, 0.8 * inch, CONTENT_WIDTH - 4.5 * inch]
     story.append(KeepTogether([grid_table(rows, widths, style, bold_last=True)]))
     story.append(Spacer(1, 5))
-    story.append(Paragraph(f"Composite runoff coefficient C = Σ(C<sub>j</sub> A<sub>j</sub>) / ΣA = <b>{land_cover['C']:.3f}</b>. Default coefficients are the midpoints of the {text(RUNOFF_COEFFICIENT_SOURCE)} ranges; rows marked “Entered by user” were typed or edited in the interface.", style["body"]))
+    story.append(Paragraph(f"Composite runoff coefficient C = Σ(C<sub>j</sub> A<sub>j</sub>) / ΣA = <b>{land_cover['C']:.2f}</b> (unrounded {land_cover['C']:.4f}). Coefficients come from reference/hydrology/runoff_coefficients.csv with the source shown for each row; rows marked “Entered by user” were typed or edited in the interface. Displayed values are rounded; calculations use full precision.", style["body"]))
     story.append(Paragraph("Land cover was entered as area fractions in the interface; it was not read from a land-cover raster or estimated from imagery, so no land cover map is included. Hydrologic soil groups are not used by the Rational Method; no soils map is included.", style["body"]))
 
     return story
@@ -308,7 +341,7 @@ def tc_rows(design):
             radius = parameters["R_m"] / 0.3048 if design["unitSystem"] == "US" else parameters["R_m"]
             detail = f'n = {parameters["n"]:.3f}; R = {radius:.2f} {units["hydraulic_radius"]}'
 
-        rows.append([f'{index}. {names[segment["kind"]]}', fixed(segment["length"], 1), f'{segment["slope"]:.4f}', detail, fixed(segment["velocity"], 2), fixed(segment["minutes"], 2)])
+        rows.append([f'{index}. {names[segment["kind"]]}', fixed(segment["length"], 0), f'{segment["slope"] * 100:.2f}%', detail, fixed(segment["velocity"], 1), fixed(segment["minutes"], 1)])
 
     return rows
 
@@ -341,7 +374,7 @@ def peak_flow_section(design, idf_png, style):
 
             story.append(Paragraph(text(equation), style["equation"]))
 
-        story.append(Paragraph(f'Computed Tc = Σ Tt = <b>{tc["computed"]:.2f} min</b>.', style["body"]))
+        story.append(Paragraph(f'Computed Tc = Σ Tt = <b>{tc["computed"]:.1f} min</b>.', style["body"]))
 
     if tc["P2Source"]: story.append(Paragraph(f'P2 (2-year, 24-hour rainfall) = {tc["P2"]:.2f} {text(units["depth"])}, from {text(tc["P2Source"])}.', style["body"]))
 
@@ -378,7 +411,7 @@ def peak_flow_section(design, idf_png, style):
 
     story.append(Paragraph("Step 3 – Frequency factor", style["h2"]))
     capped_note = " (product limited to 1.0)" if peak["capped"] else ""
-    story.append(Paragraph(f'Cf = {peak["Cf"]:.2f} for a {storm["returnPeriod"]:g}-year storm ({text(FREQUENCY_FACTOR_SOURCE)}); Cf × C = {peak["Cf"]:.2f} × {peak["C"]:.3f} = <b>{peak["CCf"]:.3f}</b>{capped_note}.', style["body"]))
+    story.append(Paragraph(f'Cf = {peak["Cf"]:.2f} for a {storm["returnPeriod"]:g}-year storm ({text(design["frequencySource"])}); Cf × C = {peak["Cf"]:.2f} × {peak["C"]:.3f} = <b>{peak["CCf"]:.3f}</b>{capped_note}.', style["body"]))
     unit_note = "Ku = 1.0083 converts ac·in/h to ft³/s exactly (often rounded to 1.0)." if design["unitSystem"] == "US" else "Ku = 1/360 for i in mm/h, A in ha and Q in m³/s."
     peak_step = [
         Paragraph("Step 4 – Peak discharge (Rational Method, HEC-22 Eq. 3-1)", style["h2"]),
@@ -413,6 +446,14 @@ def warnings_section(design, style):
 
         story.append(Paragraph(f"• {text(warning)}", style["body"]))
 
+    if design["placeholders"]:
+
+        story.append(Paragraph("Reference rows marked PLACEHOLDER (not yet sourced)", style["h2"]))
+
+        for placeholder in design["placeholders"]:
+
+            story.append(Paragraph(f"• {text(placeholder)}", style["body"]))
+
     story.append(Paragraph("Assumptions", style["h2"]))
 
     for assumption in design["assumptions"]:
@@ -430,6 +471,14 @@ def references_section(design, data_sources, style):
     for source in data_sources:
 
         rows.append([source["dataset"], source["source"], source.get("date") or "—"])
+
+    point = design["rainfallPoint"]
+
+    if point: rows.append(["NOAA Atlas 14 point", f'{point["latitude"]:.4f}, {point["longitude"]:.4f} (from the rainfall file header)', "—"])
+
+    location = design["location"]
+
+    if location: rows.append(["Coordinate system", f'{location["crs"]}', "—"])
 
     story.append(KeepTogether([grid_table(rows, [1.4 * inch, CONTENT_WIDTH - 2.4 * inch, 1.0 * inch], style)]))
     story.append(Paragraph("Design references", style["h2"]))
@@ -472,9 +521,41 @@ def watershed_geojson(design):
     return {"type": "FeatureCollection", "features": features}
 
 
+RESULT_COLUMNS = ["crossing", "drainage_area_ac", "composite_c", "composite_cn", "tc_min", "return_period_yr", "method", "intensity_in_hr", "peak_flow_cfs", "culvert", "hw_inlet_ft", "hw_outlet_ft", "hw_control_ft", "control_type", "hw_over_d", "freeboard_ft", "outlet_velocity_fps", "pass_fail", "calculated_at"]
+
+
+def write_results_csv(design, directory, produced):
+    """
+    Outputs.md §6.1 results row in US units; culvert columns stay blank until HDS-5 sizing exists.
+    """
+
+    storm = design["storm"]
+    intensity_in_hr = storm["intensity"] if design["unitSystem"] == "US" else storm["intensity"] / MILLIMETERS_PER_INCH
+    row = {
+        "crossing": design["project"]["name"] or design["project"]["title"],
+        "drainage_area_ac": f'{design["watershed"]["areaSI"] / SQUARE_METERS_PER_ACRE:.2f}',
+        "composite_c": f'{design["landCover"]["C"]:.2f}',
+        "tc_min": f'{design["tc"]["used"]:.1f}',
+        "return_period_yr": f'{storm["returnPeriod"]:g}',
+        "method": "Rational",
+        "intensity_in_hr": f"{intensity_in_hr:.2f}",
+        "peak_flow_cfs": f'{design["peak"]["QSI"] / CUBIC_METERS_PER_CUBIC_FOOT:.1f}',
+        "calculated_at": produced,
+    }
+    path = directory / "results.csv"
+
+    with path.open("w", encoding="utf-8", newline="") as output:
+
+        writer = csv.DictWriter(output, fieldnames=RESULT_COLUMNS)
+        writer.writeheader()
+        writer.writerow(row)
+
+    return path
+
+
 def build_report(design, folder, map_capture=None, data_sources=None, produced=None):
     """
-    Write ``<ProjectName>_Culvert_Report.pdf`` (and ``watershed.geojson``) to ``folder/output``.
+    Write ``<name>_culvert_report_<YYYY-MM-DD>.pdf``, ``results.csv`` and ``watershed.geojson`` to ``folder/output``.
 
     ``map_capture`` is ``{"image": png_bytes, "extent": [w, s, e, n], "units": crs_units, "crs": label}``.
     Returns the written paths.
@@ -482,7 +563,8 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
 
     register_fonts()
     style = styles()
-    produced = produced or datetime.now().strftime("%Y-%m-%d %H:%M")
+    produced_at = datetime.now()
+    produced = produced or produced_at.strftime("%Y-%m-%d %H:%M")
     capture = map_capture or {}
     watershed = design["watershed"]
     location = design["location"]
@@ -503,7 +585,7 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
 
     directory = output_folder(folder)
     stem = safe_file_stem(design["project"]["name"] or design["project"]["title"])
-    pdf_path = directory / f"{stem}_Culvert_Report.pdf"
+    pdf_path = directory / f"{stem}_culvert_report_{produced_at.strftime('%Y-%m-%d')}.pdf"
     temporary_pdf = pdf_path.with_suffix(".tmp")
     title = design["project"]["title"] or design["project"]["name"] or "Culvert report"
     document = SimpleDocTemplate(str(temporary_pdf), pagesize=letter, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=0.8 * inch, bottomMargin=0.8 * inch, title=f"{title} – Culvert Report", author=design["project"]["preparedBy"] or "", creator=f'{design["tool"]["name"]} v{design["tool"]["version"]}')
@@ -511,14 +593,15 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
 
     try:
 
-        document.build(story, onFirstPage=decorate, onLaterPages=decorate)
+        canvas_class = type("ReportCanvas", (NumberedCanvas,), {"decorate": staticmethod(decorate)})
+        document.build(story, canvasmaker=canvas_class)
         temporary_pdf.replace(pdf_path)
 
     finally:
 
         if temporary_pdf.exists(): temporary_pdf.unlink()
 
-    written = {"pdf": pdf_path}
+    written = {"pdf": pdf_path, "csv": write_results_csv(design, directory, produced)}
     geojson = watershed_geojson(design)
 
     if geojson is not None:

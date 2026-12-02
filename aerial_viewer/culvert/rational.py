@@ -1,5 +1,8 @@
 """
-Rational Method peak discharge, Q = Cf C i A (FHWA HEC-22, Section 3.2.1).
+Rational Method peak discharge, Q = Cf C i A (requirements/Miscellaneous.md §4.3).
+
+Runoff coefficients and frequency factors are not stored here: they come from
+the cited reference tables loaded by ``reference.py``.
 """
 
 from dataclasses import dataclass
@@ -7,62 +10,8 @@ from dataclasses import dataclass
 from .units import CUBIC_METERS_PER_CUBIC_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE, SQUARE_METERS_PER_HECTARE
 
 
-RATIONAL_MAX_AREA_M2 = 80 * SQUARE_METERS_PER_HECTARE
-RUNOFF_COEFFICIENT_SOURCE = "FHWA HEC-22 (3rd ed., 2009), Table 3-1"
-FREQUENCY_FACTOR_SOURCE = "FHWA HEC-22 (3rd ed., 2009), Table 3-2"
-
-# HEC-22 Table 3-1 ranges. The tool's default is the midpoint of each range;
-# the user should choose a value within the range that suits the site.
-RUNOFF_COEFFICIENTS = [
-    ("business-downtown", "Business: downtown areas", 0.70, 0.95),
-    ("business-neighborhood", "Business: neighborhood areas", 0.50, 0.70),
-    ("residential-single-family", "Residential: single-family areas", 0.30, 0.50),
-    ("residential-multi-detached", "Residential: multi-units, detached", 0.40, 0.60),
-    ("residential-multi-attached", "Residential: multi-units, attached", 0.60, 0.75),
-    ("residential-suburban", "Residential: suburban", 0.25, 0.40),
-    ("residential-apartments", "Residential: apartment dwelling areas", 0.50, 0.70),
-    ("industrial-light", "Industrial: light areas", 0.50, 0.80),
-    ("industrial-heavy", "Industrial: heavy areas", 0.60, 0.90),
-    ("parks-cemeteries", "Parks, cemeteries", 0.10, 0.25),
-    ("playgrounds", "Playgrounds", 0.20, 0.35),
-    ("railroad-yard", "Railroad yard areas", 0.20, 0.40),
-    ("unimproved", "Unimproved areas", 0.10, 0.30),
-    ("asphalt", "Pavement: asphaltic", 0.70, 0.95),
-    ("concrete", "Pavement: concrete", 0.80, 0.95),
-    ("brick", "Pavement: brick", 0.70, 0.85),
-    ("drives-walks", "Drives and walks", 0.75, 0.85),
-    ("roofs", "Roofs", 0.75, 0.95),
-    ("lawn-sandy-flat", "Lawns, sandy soil: flat, 2%", 0.05, 0.10),
-    ("lawn-sandy-average", "Lawns, sandy soil: average, 2–7%", 0.10, 0.15),
-    ("lawn-sandy-steep", "Lawns, sandy soil: steep, >7%", 0.15, 0.20),
-    ("lawn-heavy-flat", "Lawns, heavy soil: flat, 2%", 0.13, 0.17),
-    ("lawn-heavy-average", "Lawns, heavy soil: average, 2–7%", 0.18, 0.22),
-    ("lawn-heavy-steep", "Lawns, heavy soil: steep, >7%", 0.25, 0.35),
-]
-
-# HEC-22 Table 3-2: Cf adjusts C for less frequent, more intense storms.
-FREQUENCY_FACTORS = [(10, 1.0), (25, 1.1), (50, 1.2), (100, 1.25)]
-
-
-def runoff_coefficient_table():
-
-    entries = []
-
-    for key, label, low, high in RUNOFF_COEFFICIENTS:
-
-        typical = round((low + high) / 2, 3)
-        entries.append({"key": key, "label": label, "low": low, "high": high, "typical": typical, "source": RUNOFF_COEFFICIENT_SOURCE})
-
-    return entries
-
-
-def frequency_factor(return_period):
-
-    for limit, factor in FREQUENCY_FACTORS:
-
-        if return_period <= limit: return factor
-
-    return FREQUENCY_FACTORS[-1][1]
+# Default maximum Rational Method area (200 ac); team to confirm against criteria.
+RATIONAL_MAX_AREA_M2 = 200 * SQUARE_METERS_PER_ACRE
 
 
 @dataclass(frozen=True)
@@ -108,7 +57,7 @@ def parse_land_cover(rows):
 
 def composite_runoff_coefficient(entries):
     """
-    Area-weighted composite C = Σ(Cj Aj) / Σ Aj  (HEC-22 Eq. 3-2 form).
+    Area-weighted composite C = Σ(Ci × Ai) / Σ Ai  (Miscellaneous.md §4.1).
     """
 
     total_percent = sum(entry.percent for entry in entries)
@@ -132,9 +81,9 @@ class PeakFlow:
     area_m2: float
 
 
-def rational_peak_flow(runoff_coefficient, intensity_mm_per_hr, area_m2, return_period):
+def rational_peak_flow(runoff_coefficient, intensity_mm_per_hr, area_m2, frequency_factor):
     """
-    Q = Cf C i A with the product Cf C limited to 1.0 (HEC-22 Eq. 3-1).
+    Q = Cf C i A with the product Cf C limited to 1.0.
 
     In SI, Q (m³/s) = Cf C i A / 360 with i in mm/h and A in ha. The equivalent
     US form Q (ft³/s) = 1.008 Cf C i A uses i in in/h and A in acres; the 1.008
@@ -150,14 +99,13 @@ def rational_peak_flow(runoff_coefficient, intensity_mm_per_hr, area_m2, return_
 
     if invalid_intensity: raise ValueError("Rainfall intensity must be greater than zero.")
 
-    Cf = frequency_factor(return_period)
-    adjusted = runoff_coefficient * Cf
+    adjusted = runoff_coefficient * frequency_factor
     capped = adjusted > 1.0
     CCf = min(adjusted, 1.0)
     area_ha = area_m2 / SQUARE_METERS_PER_HECTARE
     Q_peak = CCf * intensity_mm_per_hr * area_ha / 360
 
-    return PeakFlow(Q_peak, runoff_coefficient, Cf, CCf, capped, intensity_mm_per_hr, area_m2)
+    return PeakFlow(Q_peak, runoff_coefficient, frequency_factor, CCf, capped, intensity_mm_per_hr, area_m2)
 
 
 def us_unit_factor():

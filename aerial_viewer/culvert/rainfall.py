@@ -27,6 +27,7 @@ from .units import MILLIMETERS_PER_INCH
 SUPPORTED_UNITS = {"in/hr": ("intensity", MILLIMETERS_PER_INCH), "mm/hr": ("intensity", 1.0), "in": ("depth", MILLIMETERS_PER_INCH), "mm": ("depth", 1.0)}
 TIDY_VALUE_COLUMNS = {"intensity_in_per_hr": "in/hr", "intensity_in_hr": "in/hr", "intensity_mm_per_hr": "mm/hr", "intensity_mm_hr": "mm/hr", "depth_in": "in", "depth_mm": "mm"}
 DURATION_PATTERN = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*-?\s*(min|minute|minutes|hr|hour|hours|day|days)\s*:?\s*$", re.IGNORECASE)
+COORDINATE_PATTERNS = {"latitude": re.compile(r"latitude\s*:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE), "longitude": re.compile(r"longitude\s*:\s*(-?\d+(?:\.\d+)?)", re.IGNORECASE)}
 MINUTES_PER_UNIT = {"min": 1, "minute": 1, "minutes": 1, "hr": 60, "hour": 60, "hours": 60, "day": 1440, "days": 1440}
 
 
@@ -41,6 +42,8 @@ class IdfTable:
     durations: list
     intensities: dict
     notes: list = field(default_factory=list)
+    latitude: float = None
+    longitude: float = None
 
     @property
     def return_periods(self):
@@ -271,8 +274,16 @@ def parse_noaa(source, lines, units_override):
             if period is not None and value is not None: rows.append((duration, period, value))
 
     notes = ["NOAA Atlas 14 PFDS CSV layout; partial-duration or annual-maximum series as exported."]
+    table = build_table(source, units, rows, notes)
+    header = "\n".join(lines[:header_index])
 
-    return build_table(source, units, rows, notes)
+    for name, pattern in COORDINATE_PATTERNS.items():
+
+        match = pattern.search(header)
+
+        if match: setattr(table, name, float(match.group(1)))
+
+    return table
 
 
 class UnitsRequired(ValueError):

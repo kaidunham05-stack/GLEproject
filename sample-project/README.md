@@ -1,21 +1,21 @@
 # Sample culvert project
 
-This folder is the default project folder for **Culvert → Rational Method…**.
-It follows the layout in `requirements/DataInputs.md`:
+Used by **Culvert → Rational Method…** when the application folder has no
+`data/rainfall/` yet, so the tool can be tried without downloads.
 
 ```
 sample-project/
-  data/
-    rainfall/synthetic_idf.csv   (used)
-    imagery/ terrain/ soils/ landcover/ project/ catalog/   (optional, not used yet)
-  output/                        (reports are written here)
-  culvert-project.json           (saved workflow inputs)
+  data/rainfall/synthetic_idf.csv   (synthetic intensity table)
+  output/                           (reports; ignored by Git)
+  culvert-project.json              (saved inputs; ignored by Git)
 ```
+
+Reference tables come from the application's `reference/` folder.
 
 `data/rainfall/synthetic_idf.csv` is **synthetic** test data generated from
 `i = 33 · T^0.2 / (t + 10)^0.8` (in/h, t in minutes, T in years). It is *not*
-NOAA Atlas 14 data and must not be used for design. For a real project, download
-the NOAA Atlas 14 PFDS CSV (intensity, in/hr) for the crossing and put it in
-`data/rainfall/`; the tool reads that format directly.
+NOAA Atlas 14 data and must not be used for design. For the real site, put the
+NOAA PFDS downloads in `data/rainfall/` of the application folder, as described
+in `requirements/DataInputs.md` §6 and §14.2.
 
 The worked example in the main README uses this table.

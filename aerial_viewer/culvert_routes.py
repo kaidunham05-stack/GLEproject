@@ -9,14 +9,15 @@ from base64 import b64decode
 from binascii import Error as Base64Error
 from datetime import datetime, timezone
 from io import BytesIO
+from pathlib import Path
 
 from flask import jsonify, request, send_file
 from PIL import Image, UnidentifiedImageError
 
 from .culvert import TOOL_NAME, TOOL_VERSION
-from .culvert.design import ROAD_TYPE_LABELS, ROAD_TYPE_RETURN_PERIODS, SUPPORTED_RETURN_PERIODS, design_rational
-from .culvert.project import inspect_project, load_rainfall_table, output_file, rainfall_path, resolve_project_folder, save_inputs
-from .culvert.rational import runoff_coefficient_table
+from .culvert.design import SUPPORTED_RETURN_PERIODS, design_rational
+from .culvert.project import inspect_project, load_rainfall_tables, output_file, rainfall_path, reference_folder, resolve_project_folder, save_inputs
+from .culvert.reference import load_reference_tables
 from .culvert.time_of_concentration import SHEET_FLOW_ROUGHNESS
 
 
@@ -63,28 +64,57 @@ def decode_map_capture(capture):
     return {"image": image, "extent": extent if valid_extent else None, "units": capture.get("units"), "crs": capture.get("crs")}
 
 
+def display_path(path, application_root):
+    """
+    Show paths relative to the application folder so reports do not expose one computer's layout.
+    """
+
+    try:
+
+        return Path(path).resolve().relative_to(Path(application_root).resolve()).as_posix()
+
+    except ValueError:
+
+        return Path(path).name
+
+
 def data_sources(app, folder, inputs):
 
     sources = [{"dataset": "Aerial imagery", "source": f'Image folder: {app.config.get("CATALOG_FOLDER", "—")}', "date": None}]
     storm = (inputs or {}).get("storm") or {}
-    name = storm.get("rainfallFile")
     manual = storm.get("intensityOverride") not in (None, "")
 
-    if name:
+    for key, label, units_key in (("rainfallFile", "Rainfall intensity (NOAA Atlas 14)", "rainfallUnits"), ("depthFile", "Rainfall depth (NOAA Atlas 14)", "depthUnits")):
+
+        name = storm.get(key)
+
+        if not name: continue
 
         path = rainfall_path(folder, name)
         modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date().isoformat()
-        sources.append({"dataset": "Rainfall (IDF)", "source": f"{path.name} in {path.parent} ({storm.get('rainfallUnits') or 'units from file'})", "date": f"File modified {modified}"})
+        sources.append({"dataset": label, "source": f"{display_path(path, app.config['CULVERT_APPLICATION_ROOT'])} ({storm.get(units_key) or 'units from file'})", "date": f"File modified {modified}"})
 
     if manual: sources.append({"dataset": "Rainfall intensity", "source": f'Entered by user: {storm.get("intensityOverrideReason", "")}', "date": None})
 
     sources.append({"dataset": "Drainage area", "source": "Measured on the aerial imagery in the map CRS" if ((inputs or {}).get("watershed") or {}).get("source") == "measured" else "Entered by user", "date": None})
-    sources.append({"dataset": "Land cover", "source": "Area fractions entered by user; runoff coefficients from HEC-22 Table 3-1 or user", "date": None})
+    sources.append({"dataset": "Land cover", "source": "Area fractions entered by user; runoff coefficients from the reference table or user", "date": None})
+    reference_root = reference_folder(folder, app.config["CULVERT_APPLICATION_ROOT"])
+
+    for relative in ("reference/hydrology/runoff_coefficients.csv", "reference/criteria/frequency_factors.csv", "reference/criteria/design_criteria.csv"):
+
+        path = reference_root.parent / relative
+
+        if path.is_file():
+
+            modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date().isoformat()
+            sources.append({"dataset": "Reference table", "source": display_path(path, app.config["CULVERT_APPLICATION_ROOT"]), "date": f"File modified {modified}"})
 
     return sources
 
 
 def register_culvert_routes(app, application_root):
+
+    app.config["CULVERT_APPLICATION_ROOT"] = application_root
 
     def project_folder(payload=None):
 
@@ -104,24 +134,24 @@ def register_culvert_routes(app, application_root):
 
         folder = project_folder(payload)
         inputs = payload.get("inputs") or {}
-        table = load_rainfall_table(folder, inputs.get("storm"))
+        intensity, depth = load_rainfall_tables(folder, inputs.get("storm"))
+        reference = load_reference_tables(reference_folder(folder, application_root))
 
-        return folder, inputs, design_rational(inputs, table)
+        return folder, inputs, design_rational(inputs, intensity, reference, depth)
 
     @app.get("/api/culvert/options")
     def culvert_options():
 
-        road_types = [{"key": key, "label": ROAD_TYPE_LABELS[key], "returnPeriod": period} for key, period in ROAD_TYPE_RETURN_PERIODS.items()]
         roughness = [{"label": label, "n": value} for label, value in SHEET_FLOW_ROUGHNESS]
 
-        return jsonify(tool={"name": TOOL_NAME, "version": TOOL_VERSION}, runoffCoefficients=runoff_coefficient_table(), sheetRoughness=roughness, roadTypes=road_types, returnPeriods=SUPPORTED_RETURN_PERIODS)
+        return jsonify(tool={"name": TOOL_NAME, "version": TOOL_VERSION}, sheetRoughness=roughness, returnPeriods=SUPPORTED_RETURN_PERIODS)
 
     @app.get("/api/culvert/project")
     def culvert_project():
 
         folder = project_folder()
 
-        return jsonify(inspect_project(folder))
+        return jsonify(inspect_project(folder, application_root))
 
     @app.post("/api/culvert/project")
     def save_culvert_project():
@@ -175,7 +205,8 @@ def register_culvert_routes(app, application_root):
 
         folder = project_folder()
         path = output_file(folder, request.args.get("name"))
-        mimetype = "application/pdf" if path.suffix.lower() == ".pdf" else "application/geo+json"
+        mimetypes = {".pdf": "application/pdf", ".csv": "text/csv", ".geojson": "application/geo+json"}
+        mimetype = mimetypes.get(path.suffix.lower(), "application/octet-stream")
         download = request.args.get("download") == "1"
         response = send_file(path, mimetype=mimetype, as_attachment=download, download_name=path.name, max_age=0)
         response.headers["Cache-Control"] = "no-store"

@@ -10,7 +10,7 @@ import {convertValue, roundForInput, unitLabel} from "./culvert-units.js";
 
 const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Report"];
 const RAINFALL_UNITS = ["in/hr", "mm/hr", "in", "mm"];
-const DEFAULT_FOLDER = "sample-project";
+const DEFAULT_LAND_COVER = [["Lawns, heavy soil: average, 2-7%", 60], ["Pavement, asphalt", 40]];
 let instanceCount = 0;
 
 function numberOrNull(field) {
@@ -135,13 +135,13 @@ export class CulvertPanel extends HTMLElement {
             <section data-panel="0">
                 <h3>1 · Start a project</h3>
                 <label>Project name <input name="name" maxlength="80" placeholder="Example Creek crossing" title="Used for the report file name: &lt;ProjectName&gt;_Culvert_Report.pdf"></label>
-                <label>Project data folder <span class="culvert-inline"><input name="folder" spellcheck="false" value="${DEFAULT_FOLDER}" title="Absolute path, or relative to the application folder. Rainfall tables go in data/rainfall/; reports are written to output/."><button type="button" data-action="inspect">Check folder</button></span></label>
+                <label>Project data folder <span class="culvert-inline"><input name="folder" spellcheck="false" placeholder="Application folder (sample-project until data/rainfall exists)" title="Leave blank for the application folder, or enter a path relative to it. Rainfall tables go in data/rainfall/, reference tables in reference/, reports in output/."><button type="button" data-action="inspect">Check folder</button></span></label>
                 <fieldset class="culvert-choice" title="Applies to all inputs and outputs. Toggling converts the values already typed.">
                     <legend>Unit system</legend>
                     <label><input type="radio" name="unitSystem" value="US" checked> US customary</label>
                     <label><input type="radio" name="unitSystem" value="SI"> SI</label>
                 </fieldset>
-                <label>Road classification <select name="roadType" title="Sets the default design return period: local 25-yr, collector 50-yr, arterial 100-yr check."></select></label>
+                <label>Road classification <select name="roadType" title="From reference/criteria/design_criteria.csv; sets the default design return period."></select></label>
                 <h4>Datasets</h4>
                 <table class="culvert-table culvert-datasets"><thead><tr><th>Dataset</th><th>Status</th><th>Files / note</th></tr></thead><tbody></tbody></table>
                 <p class="hint" data-role="saved-hint" hidden>Saved inputs found in this folder. <button type="button" data-action="load-saved">Load saved inputs</button></p>
@@ -181,13 +181,15 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="4" hidden>
                 <h3>5 · Design storm</h3>
-                <label>Rainfall table (data/rainfall) <select name="rainfallFile" title="NOAA Atlas 14 PFDS CSV or the tidy layout described in the README."></select></label>
+                <label>Intensity table (data/rainfall) <select name="rainfallFile" title="NOAA Atlas 14 PFDS intensity CSV (intensity_in_per_hr.csv) or the tidy layout described in the README."></select></label>
+                <label>Depth table for P2, optional <select name="depthFile" title="NOAA Atlas 14 PFDS depth CSV (depth_in.csv). Its 2-year 24-hour depth is used for sheet flow."></select></label>
                 <p data-role="rainfall-status" class="hint"></p>
                 <div class="culvert-row">
                     <label>Table units <select name="rainfallUnits" title="Detected from the file when stated; confirm before calculating."></select></label>
                     <label class="culvert-check"><input type="checkbox" name="rainfallUnitsConfirmed"> I confirm these units</label>
                 </div>
-                <label>Design return period (years) <select name="returnPeriod" title="Agency criteria govern. Defaults: 25-yr local roads, 50-yr collectors, 100-yr check for arterials."></select></label>
+                <label>Design return period (years) <select name="returnPeriod" title="Defaults to the road class's design_return_period_yr in reference/criteria/design_criteria.csv."></select></label>
+                <label>Reason for changing the return period (printed in the report) <input name="returnPeriodReason" maxlength="200"></label>
                 <label>2-year 24-hour rainfall P2 (<span data-unit="depth"></span>), optional <input name="p2Depth" inputmode="decimal" data-quantity="depth" title="Needed for sheet flow. Leave blank to read the 2-year 24-hour value from the rainfall table."></label>
                 <details>
                     <summary>Override rainfall intensity</summary>
@@ -271,19 +273,13 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
-        const roadType = this.field("roadType");
-
-        for (const road of this.options.roadTypes) {
-
-            roadType.append(option(road.key, `${road.label} (default ${road.returnPeriod}-yr)`));
-
-        }
-
+        this.options.runoffCoefficients = [];
+        this.options.roadTypes = [];
         const period = this.field("returnPeriod");
 
         for (const years of this.options.returnPeriods) {
 
-            period.append(option(years, `${years}-year`, years === this.options.roadTypes[0].returnPeriod));
+            period.append(option(years, `${years}-year`, years === 25));
 
         }
 
@@ -295,8 +291,6 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
-        this.addLandCoverRow({key: "lawn-heavy-average", percent: 60});
-        this.addLandCoverRow({key: "asphalt", percent: 40});
         this.addSegment({type: "sheet", length: 100, slope: 0.02, n: 0.24});
         this.addSegment({type: "shallow", length: 800, slope: 0.03, surface: "unpaved"});
         this.updateLandCoverTotal();
@@ -306,7 +300,7 @@ export class CulvertPanel extends HTMLElement {
 
     async inspect() {
 
-        const folder = this.field("folder").value.trim() || DEFAULT_FOLDER;
+        const folder = this.field("folder").value.trim();
         const generation = ++this.generation;
         this.message("Checking project folder…");
 
@@ -317,14 +311,58 @@ export class CulvertPanel extends HTMLElement {
             if (generation !== this.generation) return;
 
             this.inspected = true;
+            this.applyReference(project.reference);
             this.showProject(project);
-            this.message(project.exists ? `Project folder: ${project.folder}` : `Folder not found yet; it will be created when you save or generate a report: ${project.folder}`, project.exists ? "" : "warning");
+            const folderMessage = project.exists ? `Project folder: ${project.folder}` : `Folder not found yet; it will be created when you save or generate a report: ${project.folder}`;
+            const referenceMessage = project.referenceError ? ` · ${project.referenceError}` : project.reference?.placeholders.length ? ` · ${project.reference.placeholders.length} reference row(s) are PLACEHOLDER` : "";
+            this.message(`${folderMessage}${referenceMessage}`, project.referenceError ? "error" : project.exists && !referenceMessage ? "" : "warning");
 
         } catch (error) {
 
             if (generation === this.generation) this.message(error.message, "error");
 
         }
+
+    }
+
+    applyReference(reference) {
+
+        const coefficients = reference?.runoffCoefficients ?? [];
+        this.options.runoffCoefficients = coefficients.map((entry) => ({key: entry.land_cover, label: entry.land_cover, typical: entry.c, low: entry.low, high: entry.high, source: entry.source, placeholder: entry.placeholder}));
+        this.options.roadTypes = reference?.roadClasses ?? [];
+        const roadType = this.field("roadType");
+        const previous = roadType.value;
+        roadType.replaceChildren();
+
+        for (const road of this.options.roadTypes) {
+
+            const label = `${road.label} (default ${road.returnPeriod}-yr${road.placeholder ? ", PLACEHOLDER" : ""})`;
+            roadType.append(option(road.key, label, road.key === previous));
+
+        }
+
+        const road = this.options.roadTypes.find((entry) => entry.key === roadType.value);
+
+        if (road && !previous) this.field("returnPeriod").value = road.returnPeriod;
+
+        const noRows = !this.query('[data-role="land-cover"] tr');
+
+        if (noRows && coefficients.length) this.addDefaultLandCover();
+
+    }
+
+    addDefaultLandCover() {
+
+        const available = this.options.runoffCoefficients;
+
+        for (const [index, [key, percent]] of DEFAULT_LAND_COVER.entries()) {
+
+            const listed = available.some((entry) => entry.key === key);
+            this.addLandCoverRow({key: listed ? key : available[index]?.key, percent});
+
+        }
+
+        this.updateLandCoverTotal();
 
     }
 
@@ -359,7 +397,23 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
-        if (!select.value && project.rainfallFiles.length === 1) select.value = project.rainfallFiles[0].name;
+        const intensityFiles = project.rainfallFiles.filter((file) => file.kind !== "depth");
+
+        if (!select.value && intensityFiles.length) select.value = (intensityFiles.find((file) => file.name === "intensity_in_per_hr.csv") ?? intensityFiles[0]).name;
+
+        const depthSelect = this.field("depthFile");
+        const previousDepth = depthSelect.value;
+        depthSelect.replaceChildren(option("", "None – use the intensity table or enter P2"));
+
+        for (const file of project.rainfallFiles) {
+
+            depthSelect.append(option(file.name, file.name, file.name === previousDepth));
+
+        }
+
+        const depthFile = project.rainfallFiles.find((file) => file.kind === "depth");
+
+        if (!depthSelect.value && depthFile) depthSelect.value = depthFile.name;
 
         this.updateRainfall();
         this.savedInputs = project.saved;
@@ -389,7 +443,8 @@ export class CulvertPanel extends HTMLElement {
 
         const detected = file.unitsDetected ? `Units detected from the file: ${file.units}.` : "Units are not stated in the file; choose them.";
         const coverage = file.returnPeriods.length ? ` Return periods ${file.returnPeriods.join(", ")} yr; durations ${file.durations[0]}–${file.durations.at(-1)} min.` : "";
-        status.textContent = file.error && !file.unitsRequired ? file.error : `${detected}${coverage} Modified ${file.modified}.`;
+        const point = file.latitude !== null && file.latitude !== undefined ? ` NOAA point ${file.latitude.toFixed(4)}, ${file.longitude.toFixed(4)}.` : "";
+        status.textContent = file.error && !file.unitsRequired ? file.error : `${detected}${coverage}${point} Modified ${file.modified}.`;
         status.classList.toggle("culvert-error", Boolean(file.error && !file.unitsRequired));
 
     }
@@ -402,7 +457,9 @@ export class CulvertPanel extends HTMLElement {
 
         for (const entry of this.options.runoffCoefficients) {
 
-            select.append(option(entry.key, `${entry.label} (${entry.low.toFixed(2)}–${entry.high.toFixed(2)})`, entry.key === selectedKey));
+            const range = entry.low !== null && entry.low !== undefined ? ` (${entry.low.toFixed(2)}–${entry.high.toFixed(2)})` : "";
+            const flag = entry.placeholder ? " PLACEHOLDER" : "";
+            select.append(option(entry.key, `${entry.label}${range}${flag}`, entry.key === selectedKey));
 
         }
 
@@ -412,7 +469,7 @@ export class CulvertPanel extends HTMLElement {
 
     }
 
-    addLandCoverRow({key = "lawn-heavy-average", c = null, percent = "", label = "", source = null} = {}) {
+    addLandCoverRow({key = null, c = null, percent = "", label = "", source = null} = {}) {
 
         const entry = this.options.runoffCoefficients.find((candidate) => candidate.key === key);
         const row = document.createElement("tr");
@@ -580,7 +637,7 @@ export class CulvertPanel extends HTMLElement {
 
         if (polygon) {
 
-            const area = this.result?.watershed?.areaSource?.startsWith("Measured") ? `${format(this.result.watershed.area, 3)} ${this.result.units.area}` : "area computed on Calculate";
+            const area = this.result?.watershed?.areaSource?.startsWith("Measured") ? `${format(this.result.watershed.area, 2)} ${this.result.units.area}` : "area computed on Calculate";
             status.textContent = `Watershed polygon: ${polygon.length} vertices in ${this.watershed.crs} · ${area}`;
 
         } else {
@@ -675,6 +732,9 @@ export class CulvertPanel extends HTMLElement {
                 returnPeriod: Number(value("returnPeriod")),
                 rainfallFile: value("rainfallFile"),
                 rainfallUnits: value("rainfallFile") ? value("rainfallUnits") : null,
+                depthFile: value("depthFile"),
+                depthUnits: this.rainfallFiles.find((file) => file.name === value("depthFile"))?.units ?? null,
+                returnPeriodReason: value("returnPeriodReason"),
                 rainfallUnitsConfirmed: this.field("rainfallUnitsConfirmed").checked,
                 p2Depth: numberOrNull(this.field("p2Depth")),
                 intensityOverride: numberOrNull(this.field("intensityOverride")),
@@ -692,7 +752,10 @@ export class CulvertPanel extends HTMLElement {
 
         for (const name of ["name", "title", "preparedBy", "date", "notes", "roadType"]) {
 
-            if (project[name] !== undefined) this.field(name).value = project[name];
+            const legacyRoad = {local: "Local road", collector: "Collector", arterial: "Arterial"}[project[name]];
+            const value = name === "roadType" && legacyRoad ? legacyRoad : project[name];
+
+            if (value !== undefined) this.field(name).value = value;
 
         }
 
@@ -723,6 +786,8 @@ export class CulvertPanel extends HTMLElement {
         const storm = inputs.storm ?? {};
         this.field("returnPeriod").value = storm.returnPeriod ?? this.field("returnPeriod").value;
         this.field("rainfallFile").value = storm.rainfallFile ?? "";
+        this.field("depthFile").value = storm.depthFile ?? "";
+        this.field("returnPeriodReason").value = storm.returnPeriodReason ?? "";
         this.updateRainfall();
 
         if (storm.rainfallUnits) this.field("rainfallUnits").value = storm.rainfallUnits;
@@ -776,7 +841,7 @@ export class CulvertPanel extends HTMLElement {
             "load-saved": () => { this.loadInputs(this.savedInputs); this.message("Saved inputs loaded."); },
             "use-measured": () => this.useMeasured(),
             "use-point": () => this.usePoint(),
-            "add-land-cover": () => { this.addLandCoverRow({key: "unimproved", percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },
+            "add-land-cover": () => { this.addLandCoverRow({key: this.options.runoffCoefficients[0]?.key, percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },
             "add-segment": () => { this.addSegment({type: "channel"}); this.markChanged(); },
             "remove-row": () => { event.target.closest("tr").remove(); this.updateLandCoverTotal(); this.markChanged(); },
             calculate: () => this.calculate(),
@@ -809,7 +874,7 @@ export class CulvertPanel extends HTMLElement {
 
         if (name === "areaSource") this.field("area").disabled = target.value !== "manual";
 
-        if (name === "rainfallFile") {
+        if (name === "rainfallFile" || name === "depthFile") {
 
             this.field("rainfallUnitsConfirmed").checked = false;
             this.updateRainfall();
@@ -922,9 +987,9 @@ export class CulvertPanel extends HTMLElement {
 
         const resets = {
             1: () => { this.watershed = {polygon: null, crs: null, crsUnits: null}; this.outlet = null; this.field("area").value = ""; this.showWatershed(); },
-            2: () => { this.query('[data-role="land-cover"]').replaceChildren(); this.addLandCoverRow({key: "lawn-heavy-average", percent: 60}); this.addLandCoverRow({key: "asphalt", percent: 40}); this.updateLandCoverTotal(); },
+            2: () => { this.query('[data-role="land-cover"]').replaceChildren(); this.addDefaultLandCover(); },
             3: () => { this.query('[data-role="segments"]').replaceChildren(); this.addSegment({type: "sheet", length: 100, slope: 0.02, n: 0.24}); this.field("tcOverride").value = ""; this.field("tcReason").value = ""; },
-            4: () => { const road = this.options.roadTypes.find((entry) => entry.key === this.field("roadType").value); this.field("returnPeriod").value = road?.returnPeriod ?? 25; this.field("p2Depth").value = ""; this.field("intensityOverride").value = ""; this.field("intensityReason").value = ""; },
+            4: () => { const road = this.options.roadTypes.find((entry) => entry.key === this.field("roadType").value); this.field("returnPeriod").value = road?.returnPeriod ?? 25; this.field("returnPeriodReason").value = ""; this.field("p2Depth").value = ""; this.field("intensityOverride").value = ""; this.field("intensityReason").value = ""; },
         };
         const reset = resets[this.step];
 
@@ -1009,9 +1074,9 @@ export class CulvertPanel extends HTMLElement {
 
         const units = result.units;
         const rows = [
-            ["Drainage area, A", `${format(result.watershed.area, 3)} ${units.area}`, result.watershed.areaSource],
-            ["Composite runoff coefficient, C", format(result.landCover.C, 3), "Σ(Cj·Aj) / ΣA"],
-            ["Frequency factor, Cf", format(result.peak.Cf, 2), `${result.storm.returnPeriod}-year storm, HEC-22 Table 3-2`],
+            ["Drainage area, A", `${format(result.watershed.area, 2)} ${units.area}`, result.watershed.areaSource],
+            ["Composite runoff coefficient, C", format(result.landCover.C, 2), "Σ(Cj·Aj) / ΣA"],
+            ["Frequency factor, Cf", format(result.peak.Cf, 2), `${result.storm.returnPeriod}-year storm, ${result.frequencySource}`],
             ["Cf × C", format(result.peak.CCf, 3), result.peak.capped ? "Limited to 1.0" : ""],
             ["Time of concentration, Tc", `${format(result.tc.used, 1)} min`, result.tc.overridden ? `Override: ${result.tc.overrideReason}` : result.tc.minimumApplied ? `Computed ${format(result.tc.computed, 1)} min; 5-min minimum applied` : "TR-55 segmental method"],
             ["Rainfall intensity, i", `${format(result.storm.intensity, 2)} ${units.intensity}`, result.storm.source],
@@ -1129,6 +1194,7 @@ export class CulvertPanel extends HTMLElement {
                 link.rel = "noopener";
                 link.className = file.kind === "pdf" ? "culvert-link culvert-primary" : "culvert-link";
                 link.textContent = file.kind === "pdf" ? "Open PDF" : `Download ${file.name}`;
+                link.title = file.path;
 
                 if (file.kind !== "pdf") link.href += "&download=1";
 

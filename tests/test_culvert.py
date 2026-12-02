@@ -10,13 +10,15 @@ import unittest
 from aerial_viewer.culvert.design import design_rational
 from aerial_viewer.culvert.geometry import polygon_area_m2
 from aerial_viewer.culvert.rainfall import UnitsRequired, parse_idf_text, read_idf_file
-from aerial_viewer.culvert.rational import composite_runoff_coefficient, frequency_factor, parse_land_cover, rational_peak_flow, us_unit_factor
+from aerial_viewer.culvert.rational import composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
+from aerial_viewer.culvert.reference import load_reference_tables
 from aerial_viewer.culvert.time_of_concentration import channel_flow, shallow_concentrated_flow, sheet_flow, time_of_concentration
 from aerial_viewer.culvert.units import METERS_PER_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_RAINFALL = PROJECT_ROOT / "sample-project" / "data" / "rainfall" / "synthetic_idf.csv"
+REFERENCE = load_reference_tables(PROJECT_ROOT / "reference")
 TIDY_TABLE = """duration_min,return_period_yr,intensity_in_per_hr
 5,10,6.0
 15,10,4.0
@@ -110,7 +112,7 @@ class RationalMethodTests(unittest.TestCase):
     def test_si_peak_flow(self):
 
         # Q = 0.5 × 100 mm/h × 2 ha / 360 = 0.2778 m³/s
-        peak = rational_peak_flow(0.5, 100, 20000, 10)
+        peak = rational_peak_flow(0.5, 100, 20000, 1.0)
 
         self.assertAlmostEqual(peak.Q_peak, 0.27778, places=4)
 
@@ -120,9 +122,11 @@ class RationalMethodTests(unittest.TestCase):
 
     def test_frequency_factor_and_cap(self):
 
-        self.assertEqual([frequency_factor(period) for period in (2, 10, 25, 50, 100)], [1.0, 1.0, 1.1, 1.2, 1.25])
+        factors = [REFERENCE.frequency_factor(period)["cf"] for period in (2, 10, 25, 50, 100)]
 
-        peak = rational_peak_flow(0.9, 100, 10000, 100)
+        self.assertEqual(factors, [1.0, 1.0, 1.1, 1.2, 1.25])
+
+        peak = rational_peak_flow(0.9, 100, 10000, 1.25)
 
         self.assertTrue(peak.capped)
         self.assertEqual(peak.CCf, 1.0)
@@ -233,11 +237,11 @@ class WorkedExampleTests(unittest.TestCase):
         inputs = {
             "project": {"name": "Worked example", "unitSystem": "US", "roadType": "local"},
             "watershed": {"source": "manual", "area": 10.0},
-            "landCover": [{"key": "lawn-heavy-average", "label": "Lawn", "c": 0.20, "percent": 70}, {"key": "roofs", "label": "Roofs", "c": 0.85, "percent": 30}],
+            "landCover": [{"key": "Lawns, heavy soil: average, 2-7%", "c": 0.20, "percent": 70}, {"key": "Roofs", "c": 0.85, "percent": 30}],
             "flowPath": {"segments": [{"type": "shallow", "length": 1200, "slope": 0.04, "surface": "unpaved"}]},
-            "storm": {"returnPeriod": 10},
+            "storm": {"returnPeriod": 10, "returnPeriodReason": "Worked example"},
         }
-        design = design_rational(inputs, read_idf_file(SAMPLE_RAINFALL))
+        design = design_rational(inputs, read_idf_file(SAMPLE_RAINFALL), REFERENCE)
 
         self.assertAlmostEqual(design["landCover"]["C"], 0.395)
         self.assertAlmostEqual(design["tc"]["used"], 6.198, places=3)
@@ -248,7 +252,7 @@ class WorkedExampleTests(unittest.TestCase):
         inputs["project"]["unitSystem"] = "SI"
         inputs["watershed"]["area"] = 10 * SQUARE_METERS_PER_ACRE / 10000
         inputs["flowPath"]["segments"][0]["length"] = 1200 * METERS_PER_FOOT
-        metric = design_rational(inputs, read_idf_file(SAMPLE_RAINFALL))
+        metric = design_rational(inputs, read_idf_file(SAMPLE_RAINFALL), REFERENCE)
 
         self.assertAlmostEqual(metric["peak"]["QSI"], design["peak"]["QSI"])
         self.assertEqual(metric["peak"]["QText"], "0.63 m³/s")
@@ -262,15 +266,95 @@ class WorkedExampleTests(unittest.TestCase):
             "flowPath": {"overrideMinutes": 30, "overrideReason": "Test"},
             "storm": {"returnPeriod": 25, "intensityOverride": 50, "intensityOverrideReason": "Agency value"},
         }
-        design = design_rational(inputs)
+        design = design_rational(inputs, reference=REFERENCE)
 
-        self.assertTrue(any("80 ha" in warning for warning in design["warnings"]))
+        self.assertTrue(any("200 ac" in warning for warning in design["warnings"]))
 
         del inputs["storm"]["intensityOverride"]
 
         with self.assertRaisesRegex(ValueError, "No rainfall table"):
 
+            design_rational(inputs, reference=REFERENCE)
+
+        with self.assertRaisesRegex(ValueError, "Reference tables are missing"):
+
             design_rational(inputs)
+
+    def test_placeholder_criteria_and_edited_coefficients_warn(self):
+
+        inputs = {
+            "project": {"unitSystem": "US", "roadType": "Local road"},
+            "watershed": {"source": "manual", "area": 5},
+            "landCover": [{"key": "Roofs", "c": 0.70, "percent": 100}],
+            "flowPath": {"overrideMinutes": 10, "overrideReason": "Test"},
+            "storm": {"returnPeriod": 25, "intensityOverride": 4, "intensityOverrideReason": "Test"},
+        }
+        design = design_rational(inputs, reference=REFERENCE)
+
+        self.assertTrue(any("PLACEHOLDER" in warning for warning in design["warnings"]))
+        self.assertTrue(any("outside the cited range" in warning for warning in design["warnings"]))
+        self.assertIn("reference/criteria/design_criteria.csv: Local road", design["placeholders"])
+
+
+class ReferenceTableTests(unittest.TestCase):
+    """
+    Coefficients come only from the reference CSVs, with checked columns.
+    """
+
+    def test_repository_tables_load_with_sources(self):
+
+        roofs = REFERENCE.coefficient("Roofs")
+
+        self.assertEqual((roofs["c"], roofs["low"], roofs["high"]), (0.85, 0.75, 0.95))
+        self.assertIn("HEC-22", roofs["source"])
+        self.assertEqual(REFERENCE.criteria("Collector")["design_return_period_yr"], 50)
+
+    def test_missing_file_and_column_are_reported(self):
+
+        with TemporaryDirectory() as folder:
+
+            root = Path(folder)
+
+            with self.assertRaisesRegex(ValueError, "Missing reference table reference/hydrology/runoff_coefficients.csv"):
+
+                load_reference_tables(root)
+
+            (root / "hydrology").mkdir(parents=True)
+            (root / "hydrology" / "runoff_coefficients.csv").write_text("land_cover,c_value,source\nRoofs,0.85,Test\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(ValueError, "missing column\\(s\\): hsg"):
+
+                load_reference_tables(root)
+
+
+class RainfallFileTests(unittest.TestCase):
+    """
+    NOAA header location, distance warning and the separate depth table.
+    """
+
+    def test_depth_table_supplies_p2_and_far_point_warns(self):
+
+        depth_text = NOAA_TABLE.replace("inches/hour", "inches").replace("Precipitation intensity", "Precipitation depth")
+        depth = parse_idf_text(depth_text, "depth_in.csv")
+        intensity = parse_idf_text(NOAA_TABLE.replace("Data type", "Latitude: 43.0747 Degree\nLongitude: -89.3841 Degree\nData type"), "intensity_in_per_hr.csv")
+
+        self.assertEqual(depth.units, "in")
+        self.assertEqual(intensity.latitude, 43.0747)
+
+        inputs = {
+            "project": {"unitSystem": "US", "roadType": "Local road"},
+            "watershed": {"source": "manual", "area": 5},
+            "outlet": {"x": -89.0, "y": 43.0747, "crs": "EPSG:4326"},
+            "landCover": [{"key": "Roofs", "c": 0.85, "percent": 100}],
+            "flowPath": {"segments": [{"type": "sheet", "length": 100, "slope": 0.02, "n": 0.24}]},
+            "storm": {"returnPeriod": 25},
+        }
+        design = design_rational(inputs, intensity, REFERENCE, depth)
+
+        # P2 = 0.12 in (24-hr depth table value for 2 yr, read as a depth)
+        self.assertAlmostEqual(design["tc"]["P2"], 0.12, places=6)
+        self.assertEqual(design["tc"]["P2Source"], "depth_in.csv (2-year, 24-hour)")
+        self.assertTrue(any("miles from the NOAA rainfall point" in warning for warning in design["warnings"]))
 
 
 class CulvertApiTests(unittest.TestCase):
@@ -294,10 +378,10 @@ class CulvertApiTests(unittest.TestCase):
         self.app = create_app(images, root / "catalog.sqlite3", root / "settings.json", root / "documents.sqlite3")
         self.client = self.app.test_client()
         self.inputs = {
-            "project": {"name": "API test", "unitSystem": "US", "roadType": "local", "preparedBy": "Tester"},
+            "project": {"name": "API test", "unitSystem": "US", "roadType": "Local road", "preparedBy": "Tester"},
             "watershed": {"source": "measured", "polygon": [[0, 0], [400, 0], [400, 300], [0, 300]], "crs": "EPSG:26916"},
             "outlet": {"x": 200, "y": 0, "crs": "EPSG:26916"},
-            "landCover": [{"key": "lawn-heavy-average", "c": 0.2, "percent": 100}],
+            "landCover": [{"key": "Lawns, heavy soil: average, 2-7%", "c": 0.2, "percent": 100}],
             "flowPath": {"segments": [{"type": "sheet", "length": 100, "slope": 0.02, "n": 0.24}, {"type": "shallow", "length": 900, "slope": 0.03, "surface": "unpaved"}]},
             "storm": {"returnPeriod": 25, "rainfallFile": "idf.csv", "rainfallUnits": "in/hr", "rainfallUnitsConfirmed": True},
         }
@@ -308,6 +392,8 @@ class CulvertApiTests(unittest.TestCase):
         rainfall = next(dataset for dataset in project["datasets"] if dataset["key"] == "rainfall")
 
         self.assertEqual(rainfall["status"], "Loaded")
+        self.assertIsNone(project["referenceError"])
+        self.assertTrue(project["reference"]["roadClasses"])
         self.assertEqual(project["rainfallFiles"][0]["units"], "in/hr")
 
     def test_units_must_be_confirmed(self):
@@ -326,10 +412,17 @@ class CulvertApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.json)
         self.assertEqual(response.json["design"]["peak"]["QText"], calculated["peak"]["QText"])
 
-        pdf = self.project / "output" / "API_test_Culvert_Report.pdf"
+        names = {file["kind"]: file["name"] for file in response.json["files"]}
+        pdf = self.project / "output" / names["pdf"]
 
+        self.assertRegex(pdf.name, r"^API_test_culvert_report_\d{4}-\d{2}-\d{2}\.pdf$")
         self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
         self.assertTrue((self.project / "output" / "watershed.geojson").is_file())
+
+        results = (self.project / "output" / "results.csv").read_text(encoding="utf-8").splitlines()
+
+        self.assertTrue(results[0].startswith("crossing,drainage_area_ac,composite_c"))
+        self.assertIn(f',{calculated["peak"]["QText"].split()[0]},', results[1])
 
         download = self.client.get("/api/culvert/output", query_string={"folder": str(self.project), "name": pdf.name})
 

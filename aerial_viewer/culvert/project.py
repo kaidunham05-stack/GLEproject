@@ -1,13 +1,16 @@
 """
 Locate a culvert project folder, report its datasets and save workflow inputs.
 
-Expected layout (DataInputs.md §4); only ``data/rainfall`` is used by the
-Rational Method in this version, the other folders are listed for the user:
+The layout follows requirements/DataInputs.md §11. Paths are relative to the
+application folder by default, so the project runs on any team member's computer:
 
     <project>/
-        data/imagery/  terrain/  soils/  landcover/  rainfall/  project/  catalog/
+        data/elevation/  rainfall/  soils/  flood/
+        reference/hydrology/  criteria/  (cited coefficient and criteria tables)
         output/
         culvert-project.json
+
+When the application folder has no ``data/rainfall`` yet, ``sample-project`` is used.
 """
 
 from datetime import datetime, timezone
@@ -16,26 +19,34 @@ from pathlib import Path
 import re
 
 from .rainfall import UnitsRequired, read_idf_file
+from .reference import REQUIRED_COLUMNS, load_reference_tables
 
 
-DEFAULT_PROJECT_FOLDER = Path("sample-project")
+SAMPLE_PROJECT_FOLDER = Path("sample-project")
 SAVED_INPUTS_NAME = "culvert-project.json"
 DATASETS = [
-    ("imagery", "Imagery", "data/imagery", "optional", "The document's image folder is used as the base map."),
-    ("terrain", "Terrain (DEM)", "data/terrain", "optional", "Not used by this version; drainage area is measured on the map."),
-    ("soils", "Soils (HSG)", "data/soils", "optional", "Not used by the Rational Method."),
-    ("landcover", "Land cover", "data/landcover", "optional", "Not used yet; enter land cover fractions in the table."),
-    ("rainfall", "Rainfall (IDF)", "data/rainfall", "required", "IDF CSV, or enter the intensity manually."),
-    ("catalog", "Culvert catalog", "data/catalog", "optional", "Culvert hydraulics are not part of this version."),
+    ("imagery", "Imagery", "images", "optional", "The document's image folder is used as the base map."),
+    ("elevation", "Elevation (DEM)", "data/elevation", "optional", "Not used yet; drainage area is measured on the map."),
+    ("rainfall", "Rainfall (NOAA Atlas 14)", "data/rainfall", "required", "intensity_in_per_hr.csv and depth_in.csv, or enter the intensity manually."),
+    ("soils", "Soils (SSURGO)", "data/soils", "optional", "Not used by the Rational Method."),
+    ("flood", "Flood zones", "data/flood", "optional", "Not used yet."),
 ]
-DATASET_PATTERNS = {"imagery": ["*.tif", "*.tiff"], "terrain": ["*.tif", "*.tiff"], "soils": ["*.shp", "*.gpkg"], "landcover": ["*.tif", "*.tiff"], "rainfall": ["*.csv"], "catalog": ["*.csv"]}
+DATASET_PATTERNS = {"imagery": ["**/*.tif", "**/*.tiff"], "elevation": ["*.tif", "*.tiff"], "rainfall": ["*.csv"], "soils": ["*.shp", "*.gpkg"], "flood": ["*.geojson", "*.shp"]}
 UNSAFE_NAME_CHARACTERS = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def resolve_project_folder(folder, application_root):
 
     text = str(folder or "").strip()
-    path = Path(text).expanduser() if text else DEFAULT_PROJECT_FOLDER
+    application_root = Path(application_root)
+
+    if not text:
+
+        has_rainfall = (application_root / "data" / "rainfall").is_dir()
+
+        return (application_root if has_rainfall else application_root / SAMPLE_PROJECT_FOLDER).resolve()
+
+    path = Path(text).expanduser()
 
     if path.drive and not path.is_absolute(): raise ValueError("Use a complete drive path, such as C:\\projects\\culvert.")
 
@@ -65,7 +76,8 @@ def describe_rainfall(path, units=None):
     try:
 
         table = read_idf_file(path, units)
-        entry.update(units=table.units, unitsDetected=units is None, returnPeriods=table.return_periods, durations=table.durations)
+        kind = "depth" if table.units in {"in", "mm"} else "intensity"
+        entry.update(units=table.units, unitsDetected=units is None, returnPeriods=table.return_periods, durations=table.durations, kind=kind, latitude=table.latitude, longitude=table.longitude)
 
     except UnitsRequired as error:
 
@@ -78,7 +90,7 @@ def describe_rainfall(path, units=None):
     return entry
 
 
-def inspect_project(folder):
+def inspect_project(folder, application_root):
     """
     List expected datasets with Loaded / Missing (required|optional) status.
     """
@@ -93,6 +105,8 @@ def inspect_project(folder):
         status = "Loaded" if files else f"Missing ({requirement})"
 
         if key == "imagery" and not files: status = "Document image folder"
+
+        if key == "imagery": files = [f"{len(files)} image(s)"] if files else []
 
         datasets.append({"key": key, "label": label, "folder": relative, "status": status, "required": requirement == "required", "files": [path.name for path in files], "note": note})
 
@@ -111,7 +125,35 @@ def inspect_project(folder):
 
             saved = None
 
-    return {"folder": str(folder), "exists": exists, "datasets": datasets, "rainfallFiles": rainfall, "saved": saved}
+    reference_root = reference_folder(folder, application_root)
+
+    try:
+
+        reference = load_reference_tables(reference_root).options()
+        reference_error = None
+
+    except (OSError, ValueError) as error:
+
+        reference = None
+        reference_error = str(error)
+
+    for relative in REQUIRED_COLUMNS:
+
+        present = (reference_root / relative.relative_to("reference")).is_file()
+        status = "Loaded" if present else "Missing (required)"
+        datasets.append({"key": relative.stem, "label": f"Reference: {relative.stem.replace('_', ' ')}", "folder": relative.parent.as_posix(), "status": status, "required": True, "files": [relative.name] if present else [], "note": "Cited coefficient/criteria table"})
+
+    return {"folder": str(folder), "exists": exists, "datasets": datasets, "rainfallFiles": rainfall, "saved": saved, "reference": reference, "referenceError": reference_error, "referenceFolder": str(reference_root)}
+
+
+def reference_folder(folder, application_root):
+    """
+    Prefer the project's own reference/ folder, else the application's.
+    """
+
+    own = folder / "reference"
+
+    return own if own.is_dir() else Path(application_root) / "reference"
 
 
 def rainfall_path(folder, name):
@@ -171,19 +213,20 @@ def output_file(folder, name):
     return candidate
 
 
-def load_rainfall_table(folder, storm):
+def load_rainfall_tables(folder, storm):
     """
-    Load the chosen IDF table once the user has confirmed its units.
+    Load the chosen intensity table and optional depth table once units are confirmed.
     """
 
     storm = storm or {}
     name = storm.get("rainfallFile")
-
-    if not name: return None
-
-    units = storm.get("rainfallUnits") or None
+    depth_name = storm.get("depthFile")
     confirmed = bool(storm.get("rainfallUnitsConfirmed"))
+    needs_confirmation = (name or depth_name) and not confirmed
 
-    if not confirmed: raise ValueError("Confirm the rainfall table units in step 5 before calculating.")
+    if needs_confirmation: raise ValueError("Confirm the rainfall table units in step 5 before calculating.")
 
-    return read_idf_file(rainfall_path(folder, name), units)
+    intensity = read_idf_file(rainfall_path(folder, name), storm.get("rainfallUnits") or None) if name else None
+    depth = read_idf_file(rainfall_path(folder, depth_name), storm.get("depthUnits") or None) if depth_name else None
+
+    return intensity, depth
