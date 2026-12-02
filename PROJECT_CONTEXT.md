@@ -123,7 +123,7 @@ Next, in order:
 
 ## 9. GitHub
 
-- Account: `kaidunham05-stack`. Aden is a collaborator.
+- Account: `kaidunham05-stack`. Add Aden as a collaborator (Settings → Collaborators) if not done.
 - Repositories: `GLEproject` (public, active) and `culvert-sizing-tool` (private, same starting commit). Work goes to `GLEproject` through pull requests.
 - `.gitignore` already excludes `.venv/`, `images/`, `/data/`, catalogs, tile cache, `documents.sqlite3`, settings, zips, and culvert `output/` folders. Imagery and LiDAR files must not be pushed.
 - Do not commit the ASTM, HDS-5, or other copyrighted documents themselves. Reference tables that were transcribed by the team are fine.
