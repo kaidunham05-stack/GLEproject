@@ -1,0 +1,353 @@
+"""
+Check Rational Method, Tc and IDF calculations against hand-computed examples.
+"""
+
+from math import exp, log
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from aerial_viewer.culvert.design import design_rational
+from aerial_viewer.culvert.geometry import polygon_area_m2
+from aerial_viewer.culvert.rainfall import UnitsRequired, parse_idf_text, read_idf_file
+from aerial_viewer.culvert.rational import composite_runoff_coefficient, frequency_factor, parse_land_cover, rational_peak_flow, us_unit_factor
+from aerial_viewer.culvert.time_of_concentration import channel_flow, shallow_concentrated_flow, sheet_flow, time_of_concentration
+from aerial_viewer.culvert.units import METERS_PER_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SAMPLE_RAINFALL = PROJECT_ROOT / "sample-project" / "data" / "rainfall" / "synthetic_idf.csv"
+TIDY_TABLE = """duration_min,return_period_yr,intensity_in_per_hr
+5,10,6.0
+15,10,4.0
+30,10,2.8
+60,10,1.8
+5,2,4.0
+60,2,1.2
+1440,2,0.12
+"""
+NOAA_TABLE = """Point precipitation frequency estimates (inches/hour)
+NOAA Atlas 14 Volume 8 Version 2
+Data type: Precipitation intensity
+Time series type: Partial duration
+
+PRECIPITATION FREQUENCY ESTIMATES
+by duration for ARI (years):, 1,2,5,10,25,50,100,200,500,1000
+5-min:, 3.70,4.40,5.50,6.40,7.70,8.70,9.70,10.7,12.1,13.1
+10-min:, 2.70,3.20,4.00,4.70,5.60,6.30,7.10,7.80,8.80,9.60
+15-min:, 2.20,2.60,3.30,3.80,4.60,5.20,5.80,6.40,7.20,7.80
+30-min:, 1.50,1.80,2.20,2.60,3.20,3.60,4.00,4.50,5.10,5.50
+60-min:, 0.95,1.10,1.40,1.70,2.10,2.40,2.70,3.00,3.50,3.80
+2-hr:, 0.57,0.68,0.86,1.03,1.28,1.48,1.70,1.92,2.24,2.49
+24-hr:, 0.10,0.12,0.15,0.17,0.21,0.24,0.27,0.31,0.36,0.40
+
+Date/time (GMT):  Mon Jan 01 00:00:00 2026
+"""
+
+
+class TimeOfConcentrationTests(unittest.TestCase):
+    """
+    TR-55 segment travel times by hand in US units.
+    """
+
+    def test_sheet_flow_matches_tr55_equation(self):
+
+        # Tt = 0.007 (0.24 × 100)^0.8 / (2.88^0.5 × 0.02^0.4) = 0.2507 h = 15.04 min
+        travel = sheet_flow(100 * METERS_PER_FOOT, 0.02, 0.24, 2.88 * MILLIMETERS_PER_INCH)
+
+        self.assertAlmostEqual(travel.minutes, 15.04, places=2)
+
+    def test_shallow_concentrated_flow_unpaved(self):
+
+        # V = 16.1345 × 0.03^0.5 = 2.7946 ft/s; Tt = 800 / 2.7946 / 60 = 4.771 min
+        travel = shallow_concentrated_flow(800 * METERS_PER_FOOT, 0.03, "unpaved")
+
+        self.assertAlmostEqual(travel.velocity / METERS_PER_FOOT, 2.7946, places=3)
+        self.assertAlmostEqual(travel.minutes, 4.771, places=3)
+
+    def test_channel_flow_uses_manning(self):
+
+        # V = 0.8^(2/3) × 0.01^0.5 / 0.04 = 2.1544 m/s; Tt = 300 / 2.1544 / 60 = 2.321 min
+        travel = channel_flow(300, 0.01, 0.04, 0.8)
+
+        self.assertAlmostEqual(travel.velocity, 2.1544, places=3)
+        self.assertAlmostEqual(travel.minutes, 2.321, places=3)
+
+    def test_rational_minimum_and_override(self):
+
+        short = time_of_concentration([{"type": "shallow", "length": 30, "slope": 0.05, "surface": "paved"}])
+
+        self.assertTrue(short.minimum_applied)
+        self.assertEqual(short.used_minutes, 5.0)
+
+        with self.assertRaisesRegex(ValueError, "reason"):
+
+            time_of_concentration([], override_minutes=12)
+
+        overridden = time_of_concentration([], override_minutes=12, override_reason="Agency value")
+
+        self.assertEqual(overridden.used_minutes, 12)
+        self.assertTrue(overridden.overridden)
+
+    def test_long_sheet_flow_warns(self):
+
+        result = time_of_concentration([{"type": "sheet", "length": 60, "slope": 0.02, "n": 0.15}], 70)
+
+        self.assertTrue(any("100 ft" in warning for warning in result.warnings))
+
+    def test_exactly_100_ft_sheet_flow_does_not_warn(self):
+
+        result = time_of_concentration([{"type": "sheet", "length": 100 * METERS_PER_FOOT, "slope": 0.02, "n": 0.15}], 70)
+
+        self.assertEqual(result.warnings, [])
+
+
+class RationalMethodTests(unittest.TestCase):
+    """
+    Q = Cf C i A, composite C and frequency factors.
+    """
+
+    def test_si_peak_flow(self):
+
+        # Q = 0.5 × 100 mm/h × 2 ha / 360 = 0.2778 m³/s
+        peak = rational_peak_flow(0.5, 100, 20000, 10)
+
+        self.assertAlmostEqual(peak.Q_peak, 0.27778, places=4)
+
+    def test_us_unit_factor(self):
+
+        self.assertAlmostEqual(us_unit_factor(), 1.00833, places=4)
+
+    def test_frequency_factor_and_cap(self):
+
+        self.assertEqual([frequency_factor(period) for period in (2, 10, 25, 50, 100)], [1.0, 1.0, 1.1, 1.2, 1.25])
+
+        peak = rational_peak_flow(0.9, 100, 10000, 100)
+
+        self.assertTrue(peak.capped)
+        self.assertEqual(peak.CCf, 1.0)
+
+    def test_composite_coefficient(self):
+
+        entries = parse_land_cover([{"label": "Lawn", "c": 0.2, "percent": 60}, {"label": "Asphalt", "c": 0.83, "percent": 40}])
+
+        self.assertAlmostEqual(composite_runoff_coefficient(entries), 0.452)
+
+    def test_land_cover_must_close_to_100_percent(self):
+
+        with self.assertRaisesRegex(ValueError, "add to 90.0%"):
+
+            parse_land_cover([{"label": "Lawn", "c": 0.2, "percent": 90}])
+
+
+class RainfallTests(unittest.TestCase):
+    """
+    IDF parsing, unit handling and log–log interpolation.
+    """
+
+    def test_tidy_table_log_log_interpolation(self):
+
+        table = parse_idf_text(TIDY_TABLE, "tidy.csv")
+        expected_in_hr = exp(log(4.0) + (log(20) - log(15)) / (log(30) - log(15)) * (log(2.8) - log(4.0)))
+        interpolated = table.intensity(10, 20)
+
+        self.assertAlmostEqual(expected_in_hr, 3.4496, places=3)
+        self.assertAlmostEqual(interpolated.intensity / MILLIMETERS_PER_INCH, expected_in_hr, places=6)
+        self.assertEqual(interpolated.lower[0], 15)
+        self.assertEqual(interpolated.upper[0], 30)
+
+    def test_outside_table_and_missing_period_are_rejected(self):
+
+        table = parse_idf_text(TIDY_TABLE, "tidy.csv")
+
+        with self.assertRaisesRegex(ValueError, "outside the rainfall table"):
+
+            table.intensity(10, 120)
+
+        with self.assertRaisesRegex(ValueError, "no 100-year"):
+
+            table.intensity(100, 10)
+
+    def test_unstated_units_require_confirmation(self):
+
+        text = "duration_min,return_period_yr,intensity\n5,10,6\n10,10,5\n"
+
+        with self.assertRaises(UnitsRequired):
+
+            parse_idf_text(text, "plain.csv")
+
+        table = parse_idf_text(text, "plain.csv", "mm/hr")
+
+        self.assertEqual(table.intensity(10, 5).intensity, 6)
+
+    def test_noaa_pfds_csv(self):
+
+        table = parse_idf_text(NOAA_TABLE, "noaa.csv")
+
+        self.assertEqual(table.units, "in/hr")
+        self.assertEqual(table.durations, [5, 10, 15, 30, 60, 120, 1440])
+        self.assertAlmostEqual(table.intensity(25, 60).intensity, 2.10 * MILLIMETERS_PER_INCH)
+        self.assertAlmostEqual(table.depth_mm(2, 1440), 0.12 * 24 * MILLIMETERS_PER_INCH)
+
+    def test_depth_table_converts_to_intensity(self):
+
+        text = "duration_min,return_period_yr,depth_mm\n30,10,20\n60,10,30\n"
+        table = parse_idf_text(text, "depth.csv")
+
+        self.assertAlmostEqual(table.intensity(10, 30).intensity, 40)
+
+
+class GeometryTests(unittest.TestCase):
+    """
+    Planar polygon area in projected CRS units.
+    """
+
+    def test_metre_and_us_foot_crs(self):
+
+        square = [[0, 0], [100, 0], [100, 100], [0, 100]]
+
+        self.assertAlmostEqual(polygon_area_m2(square, "EPSG:3857"), 10000)
+        self.assertAlmostEqual(polygon_area_m2(square, "EPSG:2229"), 10000 * (1200 / 3937) ** 2)
+
+    def test_geographic_crs_is_rejected(self):
+
+        with self.assertRaisesRegex(ValueError, "projected"):
+
+            polygon_area_m2([[0, 0], [1, 0], [1, 1]], "EPSG:4326")
+
+
+class WorkedExampleTests(unittest.TestCase):
+    """
+    The README worked example, using the synthetic sample IDF table.
+
+    A = 10.0 ac; C = 0.70 × 0.20 + 0.30 × 0.85 = 0.395; 10-year storm, Cf = 1.0.
+    Tc: 1,200 ft unpaved shallow flow at 4%: V = 16.1345 × 0.2 = 3.2269 ft/s,
+    Tt = 1200 / 3.2269 / 60 = 6.198 min.
+    i: between 5 min (5.993 in/h) and 10 min (4.761 in/h) on log–log axes,
+    ln i = ln 5.993 + (ln 6.198 − ln 5) / ln 2 × (ln 4.761 − ln 5.993) → i = 5.581 in/h.
+    Q = 1.0083 × 0.395 × 5.581 × 10.0 = 22.2 ft³/s (0.63 m³/s).
+    """
+
+    def test_worked_example(self):
+
+        inputs = {
+            "project": {"name": "Worked example", "unitSystem": "US", "roadType": "local"},
+            "watershed": {"source": "manual", "area": 10.0},
+            "landCover": [{"key": "lawn-heavy-average", "label": "Lawn", "c": 0.20, "percent": 70}, {"key": "roofs", "label": "Roofs", "c": 0.85, "percent": 30}],
+            "flowPath": {"segments": [{"type": "shallow", "length": 1200, "slope": 0.04, "surface": "unpaved"}]},
+            "storm": {"returnPeriod": 10},
+        }
+        design = design_rational(inputs, read_idf_file(SAMPLE_RAINFALL))
+
+        self.assertAlmostEqual(design["landCover"]["C"], 0.395)
+        self.assertAlmostEqual(design["tc"]["used"], 6.198, places=3)
+        self.assertAlmostEqual(design["storm"]["intensity"], 5.581, places=3)
+        self.assertEqual(design["peak"]["QText"], "22.2 ft³/s")
+        self.assertAlmostEqual(design["watershed"]["areaSI"], 10 * SQUARE_METERS_PER_ACRE)
+
+        inputs["project"]["unitSystem"] = "SI"
+        inputs["watershed"]["area"] = 10 * SQUARE_METERS_PER_ACRE / 10000
+        inputs["flowPath"]["segments"][0]["length"] = 1200 * METERS_PER_FOOT
+        metric = design_rational(inputs, read_idf_file(SAMPLE_RAINFALL))
+
+        self.assertAlmostEqual(metric["peak"]["QSI"], design["peak"]["QSI"])
+        self.assertEqual(metric["peak"]["QText"], "0.63 m³/s")
+
+    def test_large_area_warns_and_missing_rainfall_blocks(self):
+
+        inputs = {
+            "project": {"unitSystem": "SI"},
+            "watershed": {"source": "manual", "area": 120},
+            "landCover": [{"label": "Park", "c": 0.2, "percent": 100}],
+            "flowPath": {"overrideMinutes": 30, "overrideReason": "Test"},
+            "storm": {"returnPeriod": 25, "intensityOverride": 50, "intensityOverrideReason": "Agency value"},
+        }
+        design = design_rational(inputs)
+
+        self.assertTrue(any("80 ha" in warning for warning in design["warnings"]))
+
+        del inputs["storm"]["intensityOverride"]
+
+        with self.assertRaisesRegex(ValueError, "No rainfall table"):
+
+            design_rational(inputs)
+
+
+class CulvertApiTests(unittest.TestCase):
+    """
+    Endpoints require confirmed rainfall units, write the PDF and guard output paths.
+    """
+
+    def setUp(self):
+
+        from aerial_viewer.web import create_app
+
+        self.temporary = TemporaryDirectory(dir=Path(__file__).parent)
+        self.addCleanup(self.temporary.cleanup)
+        root = Path(self.temporary.name)
+        images = root / "images"
+        images.mkdir()
+        self.project = root / "project"
+        rainfall = self.project / "data" / "rainfall"
+        rainfall.mkdir(parents=True)
+        (rainfall / "idf.csv").write_text(SAMPLE_RAINFALL.read_text(encoding="utf-8"), encoding="utf-8")
+        self.app = create_app(images, root / "catalog.sqlite3", root / "settings.json", root / "documents.sqlite3")
+        self.client = self.app.test_client()
+        self.inputs = {
+            "project": {"name": "API test", "unitSystem": "US", "roadType": "local", "preparedBy": "Tester"},
+            "watershed": {"source": "measured", "polygon": [[0, 0], [400, 0], [400, 300], [0, 300]], "crs": "EPSG:26916"},
+            "outlet": {"x": 200, "y": 0, "crs": "EPSG:26916"},
+            "landCover": [{"key": "lawn-heavy-average", "c": 0.2, "percent": 100}],
+            "flowPath": {"segments": [{"type": "sheet", "length": 100, "slope": 0.02, "n": 0.24}, {"type": "shallow", "length": 900, "slope": 0.03, "surface": "unpaved"}]},
+            "storm": {"returnPeriod": 25, "rainfallFile": "idf.csv", "rainfallUnits": "in/hr", "rainfallUnitsConfirmed": True},
+        }
+
+    def test_project_inspection_lists_rainfall(self):
+
+        project = self.client.get("/api/culvert/project", query_string={"folder": str(self.project)}).json
+        rainfall = next(dataset for dataset in project["datasets"] if dataset["key"] == "rainfall")
+
+        self.assertEqual(rainfall["status"], "Loaded")
+        self.assertEqual(project["rainfallFiles"][0]["units"], "in/hr")
+
+    def test_units_must_be_confirmed(self):
+
+        self.inputs["storm"]["rainfallUnitsConfirmed"] = False
+        response = self.client.post("/api/culvert/rational", json={"folder": str(self.project), "inputs": self.inputs})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Confirm the rainfall", response.json["error"])
+
+    def test_report_is_written_and_matches_calculation(self):
+
+        calculated = self.client.post("/api/culvert/rational", json={"folder": str(self.project), "inputs": self.inputs}).json
+        response = self.client.post("/api/culvert/report", json={"folder": str(self.project), "inputs": self.inputs})
+
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["design"]["peak"]["QText"], calculated["peak"]["QText"])
+
+        pdf = self.project / "output" / "API_test_Culvert_Report.pdf"
+
+        self.assertTrue(pdf.read_bytes().startswith(b"%PDF"))
+        self.assertTrue((self.project / "output" / "watershed.geojson").is_file())
+
+        download = self.client.get("/api/culvert/output", query_string={"folder": str(self.project), "name": pdf.name})
+
+        self.assertEqual(download.mimetype, "application/pdf")
+        download.close()
+
+    def test_output_and_rainfall_paths_cannot_escape(self):
+
+        escaped = self.client.get("/api/culvert/output", query_string={"folder": str(self.project), "name": "../data/rainfall/idf.csv"})
+
+        self.assertEqual(escaped.status_code, 400)
+
+        self.inputs["storm"]["rainfallFile"] = "../../idf.csv"
+        response = self.client.post("/api/culvert/rational", json={"folder": str(self.project), "inputs": self.inputs})
+
+        self.assertEqual(response.status_code, 400)
+
+
+if __name__ == "__main__":
+
+    unittest.main()

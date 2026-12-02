@@ -18,6 +18,7 @@ from .documents import DocumentStore
 from .development import install_reload
 from .tile_cache import TileCache
 from .catalog_views import CatalogViews
+from .culvert_routes import register_culvert_routes
 from .points import project_points
 from .point_exports import build_point_export
 from .imagery import MAX_LEVEL, MIN_LEVEL, TILE_SIZE, crs_details, map_bounds, restore_raster, tile_png
@@ -440,6 +441,8 @@ def create_app(images_directory=None, database_path=None, settings_path=None, do
         response.cache_control.max_age = 86400
 
         return response
+
+    register_culvert_routes(app, PROJECT_DIRECTORY)
 
     @app.errorhandler(ValueError)
     def invalid_input(error):

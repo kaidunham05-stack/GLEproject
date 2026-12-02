@@ -434,6 +434,38 @@ export class ImageMap {
 
     }
 
+    /**
+     * Composite the imagery and saved vectors (without temporary overlays) for a report figure.
+     *
+     * @returns {{image: string, extent: number[]}|null} PNG data URL and [west, south, east, north].
+     */
+    capture() {
+
+        const width = this.canvas.clientWidth;
+        const height = this.canvas.clientHeight;
+
+        if (!this.view || !width || !height) return null;
+
+        const [west, north] = this.mapPoint([0, 0]);
+        const [east, south] = this.mapPoint([width, height]);
+        const composite = document.createElement("canvas");
+        const sources = this.layered ? [this.rasterCanvas, this.featureCanvas] : [this.canvas];
+        composite.width = sources[0].width || Math.round(width);
+        composite.height = sources[0].height || Math.round(height);
+        const context = composite.getContext("2d");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, composite.width, composite.height);
+
+        for (const source of sources) {
+
+            if (source.width && source.height) context.drawImage(source, 0, 0, composite.width, composite.height);
+
+        }
+
+        return {image: composite.toDataURL("image/png"), extent: [west, south, east, north]};
+
+    }
+
     paint() {
 
         this.frame = null;

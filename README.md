@@ -344,6 +344,82 @@ An explicit world file supplies placement. A PRJ supplies the source CRS,
 followed by embedded or auxiliary metadata and a saved per-image CRS assignment
 when needed. [GDAL GeoTIFF georeferencing](https://gdal.org/en/stable/drivers/raster/gtiff.html#georeferencing)
 
+## Culvert peak flow and PDF report
+
+**Culvert → Rational Method peak flow & report…** opens a movable workflow
+window beside the map. It implements the Rational Method and PDF report parts of
+`requirements/` (DataInputs, Interface, Outputs, Miscellaneous). DEM watershed
+delineation, the NRCS TR-55 peak-flow method and HDS-5 culvert hydraulics are not
+in this version; the report states this.
+
+Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalculation):
+
+1. **Project** – name, project data folder (default `sample-project`), unit
+   system (US customary or SI; toggling converts the values already typed) and
+   road classification (default return period: local 25-yr, collector 50-yr,
+   arterial 100-yr). The dataset checklist shows Loaded/Missing status.
+2. **Drainage area** – draw the watershed with **Measure → Area**, then press
+   **Use measured area** before Esc. A plain left-click on the crossing followed by
+   **Use last clicked point as culvert** sets the outlet. Or enter the area.
+   Use a projected CRS in metres or feet; Web Mercator areas are flagged.
+3. **Land cover** – percent of area per surface with C (HEC-22 Table 3-1;
+   defaults are range midpoints). Rows must total 100%.
+4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2), shallow
+   concentrated (paved/unpaved) and channel (Manning n, hydraulic radius).
+   Minimum 5 min; optional override with a reason.
+5. **Design storm** – rainfall table from `<project>/data/rainfall/`, units
+   confirmation, return period, optional P2 and intensity override with a reason.
+6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
+   Q = Ku·(Cf·C)·i·A with the substituted values and any warnings.
+7. **Report** – title, prepared by, date and notes, then **Generate Report**.
+   The PDF is written to `<project>/output/<ProjectName>_Culvert_Report.pdf`
+   with `watershed.geojson`; **Open PDF** shows it in a new tab.
+
+**Save project** writes the inputs to `<project>/culvert-project.json`;
+**Load saved inputs** appears when you check a folder that has one.
+
+The PDF contains the title block and summary, a location map (captured imagery,
+watershed, culvert marker, scale bar, north arrow and legend), watershed and land
+cover tables, step-by-step Tc, intensity interpolation, Cf and Q calculations,
+an IDF chart with the design point, warnings, assumptions, data sources, design
+references, limitations and the tool version. It is recalculated from the same
+inputs as the screen, so the values match.
+
+### Rainfall tables
+
+Put CSV files in `<project>/data/rainfall/`. Two layouts are read:
+
+- NOAA Atlas 14 PFDS CSV export (precipitation *intensity* or *depth*, English or
+  metric). Units are detected from the header.
+- Tidy CSV: `duration_min,return_period_yr,intensity_in_per_hr` (or
+  `intensity_mm_per_hr`, `depth_in`, `depth_mm`). A plain `intensity` column has
+  no units, so you must choose them.
+
+The user always confirms the units before calculating. Intensities are
+interpolated on log–log axes between tabulated durations and are never
+extrapolated. `sample-project/data/rainfall/synthetic_idf.csv` is synthetic test
+data (not NOAA values); do not use it for design.
+
+### Worked example (check by hand)
+
+US units, synthetic sample table, manual area: A = 10.0 ac; 70% lawn (heavy soil,
+average slope, C = 0.20) and 30% roofs (C = 0.85), so C = 0.70 × 0.20 + 0.30 × 0.85
+= 0.395. 10-year storm: Cf = 1.0. One shallow concentrated unpaved segment,
+1,200 ft at 4%: V = 16.1345 × √0.04 = 3.227 ft/s, Tc = 1200 / 3.227 / 60 = 6.20 min.
+Intensity between 5 min (5.993 in/h) and 10 min (4.761 in/h):
+ln i = ln 5.993 + (ln 6.20 − ln 5)/ln 2 × (ln 4.761 − ln 5.993), i = 5.58 in/h.
+Q = 1.0083 × 0.395 × 5.58 × 10.0 = **22.2 ft³/s** (0.63 m³/s). The 1.0083 factor
+converts ac·in/h to ft³/s exactly (it is often rounded to 1.0). This example is
+`WorkedExampleTests` in `tests/test_culvert.py`.
+
+Dependencies for the report: `matplotlib` (figures) and `reportlab` (PDF), both
+in `requirements.txt`. Install them in the existing environment with
+`python -m pip install -r requirements.txt`. Without them the app still runs and
+**Generate Report** explains what to install.
+
+The tool provides preliminary sizing for educational and planning purposes; final
+design must be reviewed and sealed by a licensed professional engineer.
+
 ## Verify
 
 From this folder:
