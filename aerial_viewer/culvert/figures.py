@@ -183,7 +183,10 @@ def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system,
 
     if has_polygon:
 
+        # Same light green as the Measure → Area tool, so the report matches the screen.
+        highlight = Polygon(polygon, closed=True, facecolor=(155 / 255, 220 / 255, 135 / 255, 0.38), edgecolor="none", zorder=2)
         halo = Polygon(polygon, closed=True, fill=False, edgecolor="white", linewidth=4.0, zorder=3)
+        axes.add_patch(highlight)
         boundary = Polygon(polygon, closed=True, fill=False, edgecolor="black", linewidth=1.8, linestyle="--", zorder=4, label="Measured drainage area")
         axes.add_patch(halo)
         axes.add_patch(boundary)

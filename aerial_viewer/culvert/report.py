@@ -269,7 +269,7 @@ def watershed_section(design, map_png, style):
     watershed = design["watershed"]
     tc = design["tc"]
     story = [Paragraph("2. Site and Watershed", style["h1"])]
-    caption = "Figure 1. Site map: aerial imagery of the measured drainage area (dashed) with the length of each boundary edge, the area, numbered vertices and the culvert location (triangle). Grid north is up."
+    caption = "Figure 1. Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area, numbered vertices and the culvert location (triangle). Grid north is up."
     location_figure = figure(map_png, CONTENT_WIDTH * 0.92, caption, style)
 
     if location_figure is not None:

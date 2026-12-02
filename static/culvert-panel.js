@@ -7,6 +7,7 @@
  */
 import {makeDraggable} from "./draggable-window.js";
 import {convertValue, roundForInput, unitLabel} from "./culvert-units.js";
+import {explainError} from "./culvert-messages.js";
 
 const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Report"];
 const RAINFALL_UNITS = ["in/hr", "mm/hr", "in", "mm"];
@@ -267,7 +268,7 @@ export class CulvertPanel extends HTMLElement {
 
         } catch (error) {
 
-            this.message(error.message, "error");
+            this.message(explainError(error), "error");
 
             return;
 
@@ -319,7 +320,7 @@ export class CulvertPanel extends HTMLElement {
 
         } catch (error) {
 
-            if (generation === this.generation) this.message(error.message, "error");
+            if (generation === this.generation) this.message(explainError(error), "error");
 
         }
 
@@ -1030,8 +1031,8 @@ export class CulvertPanel extends HTMLElement {
 
             if (generation === this.generation) {
 
-                this.showError(error.message);
-                this.message(error.message, "error");
+                this.showError(explainError(error));
+                this.message(explainError(error), "error");
 
             }
 
@@ -1156,7 +1157,7 @@ export class CulvertPanel extends HTMLElement {
 
         } catch (error) {
 
-            this.message(error.message, "error");
+            this.message(explainError(error), "error");
 
         }
 
@@ -1211,7 +1212,7 @@ export class CulvertPanel extends HTMLElement {
 
             if (generation === this.generation) {
 
-                status.textContent = error.message;
+                status.textContent = explainError(error);
                 status.classList.add("culvert-error");
 
             }

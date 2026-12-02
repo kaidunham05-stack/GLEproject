@@ -455,7 +455,7 @@ export class ImageMap {
         }
 
         context.closePath();
-        context.fillStyle = "rgba(23, 110, 150, 0.12)";
+        context.fillStyle = "rgba(155, 220, 135, 0.35)";
         context.fill();
         context.setLineDash([8, 5]);
         context.lineWidth = 2.5;

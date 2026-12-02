@@ -48,7 +48,7 @@ UI_CONTRACTS = {
     "static/viewer.js": {"tests/feature-editor.test.mjs", "tests/application-menu.test.mjs", "tests/documents-ui.test.mjs", "tests/item-selection.test.mjs", "tests/drawing-tools.test.mjs", "tests/point-export.test.mjs", "tests/map-selection.test.mjs", "tests/selection-properties.test.mjs"},
     "templates/index.html": {"tests/application-menu.test.mjs", "tests/feature-editor.test.mjs", "tests/point-export.test.mjs", "tests/selection-properties.test.mjs"},
     "static/viewer.css": set(),
-    "static/culvert-panel.js": {"tests/culvert-units.test.mjs"},
+    "static/culvert-panel.js": {"tests/culvert-units.test.mjs", "tests/culvert-messages.test.mjs"},
 }
 
 
