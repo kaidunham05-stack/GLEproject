@@ -13,12 +13,16 @@ from pathlib import Path
 
 from flask import jsonify, request, send_file
 from PIL import Image, UnidentifiedImageError
+from rasterio.crs import CRS
+from rasterio.errors import RasterioError
 
 from .culvert import TOOL_NAME, TOOL_VERSION
 from .culvert.design import SUPPORTED_RETURN_PERIODS, design_rational
+from .culvert.geometry import crs_label, site_extent
 from .culvert.project import inspect_project, load_rainfall_tables, output_file, rainfall_path, reference_folder, resolve_project_folder, save_inputs
 from .culvert.reference import load_reference_tables
 from .culvert.time_of_concentration import SHEET_FLOW_ROUGHNESS
+from .culvert_imagery import render_extent
 
 
 MAX_MAP_CAPTURE_BYTES = 20 * 1024 * 1024
@@ -112,6 +116,40 @@ def data_sources(app, folder, inputs):
     return sources
 
 
+def site_capture(app, design, browser_capture):
+    """
+    Imagery under the measured watershed, rendered on the server.
+
+    Falls back to the browser's screenshot when no catalog image covers the site.
+    """
+
+    watershed = design["watershed"]
+    polygon = watershed.get("polygon")
+    definition = watershed.get("crs")
+
+    if not polygon or not definition: return browser_capture
+
+    location = design["location"]
+    outlet = [location["x"], location["y"]] if location else None
+    extent = site_extent(polygon, outlet)
+
+    try:
+
+        rendered = render_extent(app.config["IMAGE_CATALOG"], definition, extent)
+
+    except (OSError, ValueError, LookupError, RasterioError) as error:
+
+        app.logger.warning("Site imagery could not be rendered: %s", error)
+        rendered = None
+
+    if rendered is None: return browser_capture
+
+    image, covered = rendered
+    units = CRS.from_user_input(definition).linear_units
+
+    return {"image": image, "extent": covered, "units": units, "crs": crs_label(definition)}
+
+
 def register_culvert_routes(app, application_root):
 
     app.config["CULVERT_APPLICATION_ROOT"] = application_root
@@ -185,6 +223,7 @@ def register_culvert_routes(app, application_root):
             return jsonify(error=f"PDF reports need reportlab and matplotlib. Install them with: pip install -r requirements.txt ({error})"), 503
 
         sources = data_sources(app, folder, inputs)
+        capture = site_capture(app, design, capture)
 
         try:
 

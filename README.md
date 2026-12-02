@@ -380,8 +380,12 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
 **Save project** writes the inputs to `<project>/culvert-project.json`;
 **Load saved inputs** appears when you check a folder that has one.
 
-The PDF has a summary, location map (imagery, watershed, culvert marker, scale
-bar, north arrow, legend), watershed and land cover tables, step-by-step Tc,
+After **Use measured area**, the drainage area stays outlined (dashed) on the map,
+even after Esc, so it is clear which area the report uses.
+
+The PDF has a summary, a site map rendered from the imagery under the measured
+area (boundary with the length of each edge, numbered vertices, area, culvert
+marker, scale bar, north arrow, legend) and a boundary dimensions table, watershed and land cover tables, step-by-step Tc,
 intensity, Cf and Q, an IDF chart with the design point, warnings, PLACEHOLDER
 reference rows, assumptions, data sources and references, with "Page X of Y",
 the date and "Prepared by" in the footer. Values are rounded as in Outputs.md §4

@@ -26,6 +26,7 @@ PYTHON_CONTRACTS = {
     "aerial_viewer/catalog.py": {"tests/test_catalog.py"},
     "aerial_viewer/imagery.py": {"tests/test_catalog.py"},
     "aerial_viewer/culvert_routes.py": {"tests/test_culvert.py"},
+    "aerial_viewer/culvert_imagery.py": {"tests/test_culvert.py"},
     "aerial_viewer/culvert/__init__.py": {"tests/test_culvert.py"},
     "aerial_viewer/culvert/units.py": {"tests/test_culvert.py"},
     "aerial_viewer/culvert/rainfall.py": {"tests/test_culvert.py"},

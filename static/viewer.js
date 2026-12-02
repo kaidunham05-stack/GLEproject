@@ -1411,6 +1411,12 @@ documentSession = setupDocuments({
 elements["culvert-panel"].configure({
     request: apiRequest,
     mapState: () => mapInfo ? {measurement: viewer.measurement, lastPoint: lastMapPoint, crs: mapInfo.definition, crsUnits: mapInfo.crs.units} : null,
+    showWatershed: (points, crs) => {
+
+        viewer.watershedOutline = points ? {points, crs} : null;
+        viewer.redraw();
+
+    },
     captureMap: () => {
 
         const capture = mapInfo ? viewer.capture() : null;

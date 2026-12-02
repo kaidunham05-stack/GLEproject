@@ -58,7 +58,7 @@ export class CulvertPanel extends HTMLElement {
     constructor() {
 
         super();
-        this.ports = {request: null, mapState: () => null, captureMap: () => null};
+        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}};
         this.options = null;
         this.unitSystem = "US";
         this.watershed = {polygon: null, crs: null, crsUnits: null};
@@ -661,9 +661,10 @@ export class CulvertPanel extends HTMLElement {
         this.watershed = {polygon: measurement.points.map((point) => [point[0], point[1]]), crs: state.crs, crsUnits: state.crsUnits};
         this.query('[name="areaSource"][value="measured"]').checked = true;
         this.field("area").disabled = true;
+        this.ports.showWatershed(this.watershed.polygon, this.watershed.crs);
         this.markChanged();
         this.showWatershed();
-        this.message(`Captured a ${measurement.points.length}-vertex watershed polygon. You can press Esc to leave the Area tool.`);
+        this.message(`Captured a ${measurement.points.length}-vertex drainage area; it stays outlined on the map. You can press Esc to leave the Area tool.`);
 
     }
 
@@ -762,6 +763,7 @@ export class CulvertPanel extends HTMLElement {
         this.outlet = inputs.outlet ?? null;
         const watershed = inputs.watershed ?? {};
         this.watershed = {polygon: watershed.polygon ?? null, crs: watershed.crs ?? null, crsUnits: null};
+        this.ports.showWatershed(this.watershed.polygon, this.watershed.crs);
         this.query(`[name="areaSource"][value="${watershed.source === "manual" ? "manual" : "measured"}"]`).checked = true;
         this.field("area").disabled = watershed.source !== "manual";
         this.field("area").value = watershed.area ?? "";
@@ -986,7 +988,7 @@ export class CulvertPanel extends HTMLElement {
     resetStep() {
 
         const resets = {
-            1: () => { this.watershed = {polygon: null, crs: null, crsUnits: null}; this.outlet = null; this.field("area").value = ""; this.showWatershed(); },
+            1: () => { this.watershed = {polygon: null, crs: null, crsUnits: null}; this.ports.showWatershed(null); this.outlet = null; this.field("area").value = ""; this.showWatershed(); },
             2: () => { this.query('[data-role="land-cover"]').replaceChildren(); this.addDefaultLandCover(); },
             3: () => { this.query('[data-role="segments"]').replaceChildren(); this.addSegment({type: "sheet", length: 100, slope: 0.02, n: 0.24}); this.field("tcOverride").value = ""; this.field("tcReason").value = ""; },
             4: () => { const road = this.options.roadTypes.find((entry) => entry.key === this.field("roadType").value); this.field("returnPeriod").value = road?.returnPeriod ?? 25; this.field("returnPeriodReason").value = ""; this.field("p2Depth").value = ""; this.field("intensityOverride").value = ""; this.field("intensityReason").value = ""; },

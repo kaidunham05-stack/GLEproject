@@ -6,7 +6,7 @@ remain legible when the report is printed in black and white.
 """
 
 from io import BytesIO
-from math import floor, log10
+from math import atan2, degrees, floor, hypot, log10
 
 import matplotlib
 
@@ -18,6 +18,7 @@ from matplotlib.ticker import FormatStrFormatter, NullFormatter
 import numpy
 from PIL import Image
 
+from .geometry import site_extent
 from .units import METERS_PER_FOOT, crs_units_to_meters
 
 
@@ -91,38 +92,69 @@ def draw_north_arrow(axes, extent):
     axes.text(x, y + arrow_length + height * 0.015, "N", ha="center", va="bottom", fontsize=10, fontweight="bold", zorder=7, bbox={"facecolor": "white", "edgecolor": "none", "pad": 1, "alpha": 0.85})
 
 
-def polygon_extent(polygon, outlet):
-
-    xs = [point[0] for point in polygon]
-    ys = [point[1] for point in polygon]
-
-    if outlet:
-
-        xs.append(outlet[0])
-        ys.append(outlet[1])
-
-    span = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
-    padding = span * 0.3
-
-    return [min(xs) - padding, min(ys) - padding, max(xs) + padding, max(ys) + padding]
-
-
-def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system, crs_text):
+def edge_label_angle(start, end):
     """
-    Aerial imagery with the watershed boundary, culvert marker, scale bar, north arrow and legend.
+    Text rotation along an edge, kept upright (between −90° and 90°).
+    """
+
+    angle = degrees(atan2(end[1] - start[1], end[0] - start[0]))
+
+    if angle > 90: angle -= 180
+
+    if angle < -90: angle += 180
+
+    return angle
+
+
+def draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text):
+    """
+    Label each boundary edge with its length and the polygon with its area.
+    """
+
+    display_per_meter = 1 / METERS_PER_FOOT if unit_system == "US" else 1.0
+    label_unit = "ft" if unit_system == "US" else "m"
+    label_box = {"facecolor": "white", "edgecolor": "black", "linewidth": 0.4, "pad": 1.2, "alpha": 0.9}
+    count = len(polygon)
+
+    for index in range(count):
+
+        start = polygon[index]
+        end = polygon[(index + 1) % count]
+        length_meters = hypot(end[0] - start[0], end[1] - start[1]) * map_units_to_meters
+        midpoint = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        label = f"{length_meters * display_per_meter:,.0f} {label_unit}"
+        axes.text(*midpoint, label, rotation=edge_label_angle(start, end), rotation_mode="anchor", ha="center", va="center", fontsize=6.5, zorder=8, bbox=label_box)
+
+    for index, (x, y) in enumerate(polygon, start=1):
+
+        axes.plot(x, y, marker="o", markersize=4, markerfacecolor="white", markeredgecolor="black", markeredgewidth=0.8, zorder=7)
+        axes.annotate(str(index), (x, y), xytext=(4, 4), textcoords="offset points", fontsize=6, zorder=8)
+
+    if area_text:
+
+        centroid_x = sum(point[0] for point in polygon) / count
+        centroid_y = sum(point[1] for point in polygon) / count
+        axes.text(centroid_x, centroid_y, area_text, ha="center", va="center", fontsize=8.5, fontweight="bold", zorder=8, bbox={"facecolor": "white", "edgecolor": "black", "linewidth": 0.8, "pad": 3, "alpha": 0.92})
+
+
+def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system, crs_text, area_text=None):
+    """
+    Imagery of the measured area with the watershed boundary, edge lengths, area,
+    culvert marker, scale bar, north arrow and legend.
 
     ``polygon``/``outlet``/``map_extent`` are in the projected map CRS. ``map_image``
-    is the PNG of the on-screen map (or None), covering ``map_extent``.
+    is a PNG covering ``map_extent``: imagery rendered for the site, or the
+    browser's view when no catalog image covers it.
     """
 
     has_polygon = bool(polygon and len(polygon) >= 3)
     image_extent = list(map_extent) if map_extent else None
-    # Frame the watershed when there is one; the browser view may be much larger.
-    extent = polygon_extent(polygon, outlet) if has_polygon else image_extent
+    # Frame the watershed when there is one; a browser view may be much larger.
+    extent = site_extent(polygon, outlet) if has_polygon else image_extent
 
     if extent is None: return None
 
-    figure, axes = pyplot.subplots(figsize=(7.0, 5.2))
+    figure, axes = pyplot.subplots(figsize=(7.0, 6.0))
     west, south, east, north = extent
 
     if map_image and image_extent:
@@ -137,21 +169,31 @@ def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system,
     else:
 
         axes.set_facecolor("#f2f2f2")
-        axes.text(0.5, 0.97, "No imagery captured", transform=axes.transAxes, ha="center", va="top", fontsize=8, color="#444444")
+        axes.text(0.5, 0.97, "No imagery covers this area", transform=axes.transAxes, ha="center", va="top", fontsize=8, color="#444444")
+
+    try:
+
+        map_units_to_meters = crs_units_to_meters(crs_units)
+
+    except ValueError:
+
+        map_units_to_meters = None
 
     handles = []
 
     if has_polygon:
 
         halo = Polygon(polygon, closed=True, fill=False, edgecolor="white", linewidth=4.0, zorder=3)
-        boundary = Polygon(polygon, closed=True, fill=False, edgecolor="black", linewidth=1.8, linestyle="--", zorder=4, label="Watershed boundary")
+        boundary = Polygon(polygon, closed=True, fill=False, edgecolor="black", linewidth=1.8, linestyle="--", zorder=4, label="Measured drainage area")
         axes.add_patch(halo)
         axes.add_patch(boundary)
         handles.append(boundary)
 
+        if map_units_to_meters: draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text)
+
     if outlet:
 
-        marker = axes.plot(outlet[0], outlet[1], marker="^", markersize=11, markerfacecolor="white", markeredgecolor="black", markeredgewidth=1.6, linestyle="none", zorder=6, label="Culvert / outlet")[0]
+        marker = axes.plot(outlet[0], outlet[1], marker="^", markersize=11, markerfacecolor="white", markeredgecolor="black", markeredgewidth=1.6, linestyle="none", zorder=9, label="Culvert / outlet")[0]
         handles.append(marker)
 
     axes.set_xlim(west, east)
@@ -161,14 +203,6 @@ def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system,
     axes.ticklabel_format(useOffset=False, style="plain")
     axes.set_xlabel(f"X ({crs_text})", fontsize=7)
     axes.set_ylabel(f"Y ({crs_text})", fontsize=7)
-
-    try:
-
-        map_units_to_meters = crs_units_to_meters(crs_units)
-
-    except ValueError:
-
-        map_units_to_meters = None
 
     if map_units_to_meters: draw_scale_bar(axes, extent, map_units_to_meters, unit_system)
 

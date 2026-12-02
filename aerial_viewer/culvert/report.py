@@ -269,7 +269,7 @@ def watershed_section(design, map_png, style):
     watershed = design["watershed"]
     tc = design["tc"]
     story = [Paragraph("2. Site and Watershed", style["h1"])]
-    caption = "Figure 1. Location map: aerial imagery with the culvert location (triangle) and watershed boundary (dashed). Grid north is up."
+    caption = "Figure 1. Site map: aerial imagery of the measured drainage area (dashed) with the length of each boundary edge, the area, numbered vertices and the culvert location (triangle). Grid north is up."
     location_figure = figure(map_png, CONTENT_WIDTH * 0.92, caption, style)
 
     if location_figure is not None:
@@ -290,6 +290,18 @@ def watershed_section(design, map_png, style):
         ["Time of concentration", f'{tc["used"]:.1f} min', "NRCS TR-55 segmental method" if not tc["overridden"] else f'User override: {tc["overrideReason"]}'],
     ]
     story.append(KeepTogether([Paragraph("Watershed characteristics", style["h2"]), grid_table(rows, [1.8 * inch, 1.5 * inch, CONTENT_WIDTH - 3.3 * inch], style)]))
+
+    if watershed.get("edges"):
+
+        edge_rows = [["Edge", "Vertices", f'Length ({units["length"]})']]
+
+        for index, edge in enumerate(watershed["edges"], start=1):
+
+            edge_rows.append([str(index), f'{edge["from"]} → {edge["to"]}', fixed(edge["length"], 0)])
+
+        edge_rows.append(["Perimeter", "", fixed(watershed["perimeter"], 0)])
+        edge_table = grid_table(edge_rows, [1.0 * inch, 1.2 * inch, 1.4 * inch], style, bold_last=True)
+        story.append(KeepTogether([Paragraph("Measured boundary dimensions", style["h2"]), edge_table, Spacer(1, 3), Paragraph("Vertex numbers match Figure 1. Lengths are planar distances in the map CRS.", style["small"])]))
 
     return story
 
@@ -570,7 +582,8 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     location = design["location"]
     outlet = [location["x"], location["y"]] if location else None
     crs_text = capture.get("crs") or watershed.get("crs") or "map CRS"
-    map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text)
+    area_text = f'A = {watershed["area"]:,.2f} {design["units"]["area"]}'
+    map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text)
     storm = design["storm"]
     idf_png = idf_chart(design["idf"], storm["duration"], storm["intensity"], storm["returnPeriod"], design["units"]["intensity"])
     story = []

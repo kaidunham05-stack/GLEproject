@@ -304,6 +304,9 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   by both the interface and the report; `project.py` resolves the project
   folder, dataset status, saved inputs and safe output/rainfall paths;
   `figures.py` (matplotlib) and `report.py` (reportlab) write the PDF.
+- `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured
+  area's extent with the tile renderer, so the report's site map does not depend
+  on the browser view; the browser capture is only a fallback.
 - `aerial_viewer/culvert_routes.py`: `/api/culvert/options`, `/project` (GET
   inspect, POST save), `/rational`, `/report` and `/output`. The report endpoint
   recalculates from the posted inputs, so the PDF matches the screen.

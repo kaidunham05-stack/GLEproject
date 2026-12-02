@@ -8,7 +8,7 @@ so the report always matches the values shown on screen.
 
 from math import asin, cos, radians, sin, sqrt
 
-from .geometry import area_distortion_warning, crs_label, polygon_area_m2, to_wgs84
+from .geometry import area_distortion_warning, crs_label, edge_lengths_m, polygon_area_m2, to_wgs84
 from .rational import RATIONAL_MAX_AREA_M2, composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
 from .time_of_concentration import MINIMUM_RATIONAL_TC_MINUTES, time_of_concentration
 from .units import QUANTITIES, DisplayUnits, normalize_unit_system
@@ -336,6 +336,16 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
         interpolation = {"lower": {"duration": lower["duration"], "intensity": units.from_si("intensity", lower["intensity"])}, "upper": {"duration": upper["duration"], "intensity": units.from_si("intensity", upper["intensity"])}}
 
     labels = {quantity: units.label(quantity) for quantity in QUANTITIES}
+    watershed_input = inputs.get("watershed") or {}
+    boundary = watershed_input.get("polygon")
+    edges = []
+
+    if boundary and watershed_input.get("crs") and len(boundary) >= 3:
+
+        lengths = edge_lengths_m(boundary, watershed_input["crs"])
+        count = len(lengths)
+        edges = [{"from": index + 1, "to": (index + 1) % count + 1, "length": units.from_si("length", length)} for index, length in enumerate(lengths)]
+
 
     result = {
         "tool": {"name": TOOL_NAME, "version": TOOL_VERSION},
@@ -357,6 +367,8 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "areaSource": area_source,
             "polygon": (inputs.get("watershed") or {}).get("polygon"),
             "crs": (inputs.get("watershed") or {}).get("crs"),
+            "edges": edges,
+            "perimeter": sum(edge["length"] for edge in edges) if edges else None,
             "flowLength": units.from_si("length", Tc.flow_length) if Tc.segments else None,
             "averageSlope": Tc.average_slope,
         },

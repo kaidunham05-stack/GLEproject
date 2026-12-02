@@ -213,6 +213,33 @@ class GeometryTests(unittest.TestCase):
         self.assertAlmostEqual(polygon_area_m2(square, "EPSG:3857"), 10000)
         self.assertAlmostEqual(polygon_area_m2(square, "EPSG:2229"), 10000 * (1200 / 3937) ** 2)
 
+    def test_edge_lengths_follow_vertex_order(self):
+
+        from aerial_viewer.culvert.geometry import edge_lengths_m
+
+        lengths = edge_lengths_m([[0, 0], [300, 0], [300, 400]], "EPSG:3857")
+
+        self.assertEqual([round(length) for length in lengths], [300, 400, 500])
+
+    def test_site_imagery_is_rendered_for_the_measured_extent(self):
+
+        from aerial_viewer.culvert_imagery import render_extent
+        from aerial_viewer.web import create_app
+
+        with TemporaryDirectory(dir=Path(__file__).parent) as folder:
+
+            root = Path(folder)
+            app = create_app(PROJECT_ROOT / "sample-data", root / "catalog.sqlite3", root / "settings.json", root / "documents.sqlite3")
+            rendered = render_extent(app.config["IMAGE_CATALOG"], "EPSG:3857", [100, 100, 400, 400])
+
+        self.assertIsNotNone(rendered)
+
+        image, covered = rendered
+
+        self.assertTrue(image.startswith(b"\x89PNG"))
+        self.assertLessEqual(covered[0], 100)
+        self.assertGreaterEqual(covered[2], 400)
+
     def test_geographic_crs_is_rejected(self):
 
         with self.assertRaisesRegex(ValueError, "projected"):

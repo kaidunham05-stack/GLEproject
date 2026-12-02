@@ -33,6 +33,25 @@ def validate_polygon(points):
     return cleaned
 
 
+def site_extent(polygon, outlet=None, padding=0.35):
+    """
+    Bounding box of the watershed (and outlet) with a margin for labels, in map units.
+    """
+
+    xs = [point[0] for point in polygon]
+    ys = [point[1] for point in polygon]
+
+    if outlet:
+
+        xs.append(outlet[0])
+        ys.append(outlet[1])
+
+    span = max(max(xs) - min(xs), max(ys) - min(ys), 1.0)
+    margin = span * padding
+
+    return [min(xs) - margin, min(ys) - margin, max(xs) + margin, max(ys) + margin]
+
+
 def projected_crs(definition):
 
     crs = CRS.from_user_input(definition)
@@ -60,6 +79,24 @@ def polygon_area_m2(points, definition):
         doubled_area += x * next_y - next_x * y
 
     return abs(doubled_area) / 2 * to_meters ** 2
+
+
+def edge_lengths_m(points, definition):
+    """
+    Length of each boundary edge (vertex i to i+1, closing back to vertex 1), in metres.
+    """
+
+    vertices = validate_polygon(points)
+    crs = projected_crs(definition)
+    to_meters = crs_units_to_meters(crs.linear_units)
+    lengths = []
+
+    for index, (x, y) in enumerate(vertices):
+
+        next_x, next_y = vertices[(index + 1) % len(vertices)]
+        lengths.append(hypot(next_x - x, next_y - y) * to_meters)
+
+    return lengths
 
 
 def polygon_perimeter_m(points, definition):
