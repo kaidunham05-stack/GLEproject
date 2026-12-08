@@ -188,6 +188,7 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="4" hidden>
                 <h3>5 · Design storm</h3>
+                <div class="culvert-actions"><button type="button" class="culvert-primary" data-action="noaa" title="Downloads NOAA Atlas 14 intensity and depth for the culvert location (needs internet)">Get NOAA rainfall for this site</button><span data-role="noaa-status" class="culvert-readout" aria-live="polite"></span></div>
                 <label>Intensity table (data/rainfall) <select name="rainfallFile" title="NOAA Atlas 14 PFDS intensity CSV (intensity_in_per_hr.csv) or the tidy layout described in the README."></select></label>
                 <label>Depth table for P2, optional <select name="depthFile" title="NOAA Atlas 14 PFDS depth CSV (depth_in.csv). Its 2-year 24-hour depth is used for sheet flow."></select></label>
                 <p data-role="rainfall-status" class="hint"></p>
@@ -1028,6 +1029,7 @@ export class CulvertPanel extends HTMLElement {
             "remove-row": () => { event.target.closest("tr").remove(); this.updateLandCoverTotal(); this.markChanged(); },
             "trace-surface": () => this.traceSurface(event.target.closest("tr")),
             "trace-segment": () => this.traceSegment(event.target.closest("tr")),
+            noaa: () => this.getRainfall(),
             "size-culvert": () => this.sizeCulvert(),
             calculate: () => this.calculate(),
             report: () => this.generateReport(),
@@ -1224,6 +1226,42 @@ export class CulvertPanel extends HTMLElement {
             }
 
             return null;
+
+        } finally {
+
+            button.disabled = false;
+
+        }
+
+    }
+
+    async getRainfall() {
+
+        const button = this.query('[data-action="noaa"]');
+        const status = this.query('[data-role="noaa-status"]');
+        button.disabled = true;
+        status.textContent = "Asking NOAA…";
+        status.classList.remove("culvert-error");
+
+        try {
+
+            const inputs = this.inputs();
+            const site = await this.ports.request("/api/culvert/rainfall", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({folder: inputs.folder, inputs})});
+            await this.inspect();
+            const [intensity, depth] = site.files;
+            this.field("rainfallFile").value = intensity;
+            this.field("depthFile").value = depth;
+            this.updateRainfall();
+            // NOAA states the units in the file and the server has checked them.
+            this.field("rainfallUnitsConfirmed").checked = true;
+            this.field("p2Depth").value = "";
+            this.markChanged();
+            status.textContent = `NOAA Atlas 14 loaded for ${site.latitude.toFixed(4)}, ${site.longitude.toFixed(4)}.`;
+
+        } catch (error) {
+
+            status.textContent = explainError(error);
+            status.classList.add("culvert-error");
 
         } finally {
 

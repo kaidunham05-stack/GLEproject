@@ -44,6 +44,19 @@ class IdfTable:
     notes: list = field(default_factory=list)
     latitude: float = None
     longitude: float = None
+    publication: str = None
+
+    @property
+    def label(self):
+        """
+        Name the publication and point for NOAA tables, else the file.
+        """
+
+        if not self.publication: return self.source
+
+        point = f" at {self.latitude:.4f}, {self.longitude:.4f}" if self.latitude is not None and self.longitude is not None else ""
+
+        return f"{self.publication}{point} ({self.source})"
 
     @property
     def return_periods(self):
@@ -276,6 +289,7 @@ def parse_noaa(source, lines, units_override):
     notes = ["NOAA Atlas 14 PFDS CSV layout; partial-duration or annual-maximum series as exported."]
     table = build_table(source, units, rows, notes)
     header = "\n".join(lines[:header_index])
+    table.publication = next((line.strip() for line in lines[:header_index] if line.strip().startswith("NOAA Atlas 14")), None)
 
     for name, pattern in COORDINATE_PATTERNS.items():
 

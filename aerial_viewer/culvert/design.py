@@ -22,6 +22,7 @@ RAINFALL_POINT_WARNING_KM = 10 * 1.609344
 # Road class keys saved by the first version of the workflow (culvert-project.json).
 LEGACY_ROAD_CLASSES = {"local": "Local road", "collector": "Collector", "arterial": "Arterial"}
 EARTH_RADIUS_KM = 6371.0
+LONGEST_REPORTED_DURATION = 1440
 
 
 def number(value, name, allow_empty=False):
@@ -160,7 +161,7 @@ def rainfall_depth_for_sheet_flow(storm, units, idf_table, depth_table):
 
         table_has_value = table is not None and table.has_return_period(2) and table.durations[-1] >= 1440
 
-        if table_has_value: return table.depth_mm(2, 1440), f"{table.source} (2-year, 24-hour)"
+        if table_has_value: return table.depth_mm(2, 1440), f"{table.label}, 2-year 24-hour"
 
     return None, None
 
@@ -185,7 +186,7 @@ def design_intensity(storm, return_period, duration, units, idf_table, warnings)
     interpolated = idf_table.intensity(return_period, duration)
     lower = {"duration": interpolated.lower[0], "intensity": interpolated.lower[1]}
     upper = {"duration": interpolated.upper[0], "intensity": interpolated.upper[1]}
-    source = f"{idf_table.source} ({idf_table.units} as confirmed by the user)"
+    source = f"{idf_table.label}, {idf_table.units}"
 
     return {"intensity": interpolated.intensity, "source": source, "overridden": False, "lower": lower if interpolated.interpolated else None, "upper": upper if interpolated.interpolated else None}
 
@@ -195,14 +196,37 @@ def idf_curves(idf_table, units):
     if idf_table is None: return None
 
     curves = []
+    # NOAA files run to 1,000 years and 60 days; culvert storms need only this part.
+    periods = [period for period in idf_table.return_periods if period in SUPPORTED_RETURN_PERIODS] or idf_table.return_periods
 
-    for period in idf_table.return_periods:
+    for period in periods:
 
         values = idf_table.series(period)
-        points = [[duration, units.from_si("intensity", value)] for duration, value in zip(idf_table.durations, values) if value is not None]
+        points = [[duration, units.from_si("intensity", value)] for duration, value in zip(idf_table.durations, values) if value is not None and duration <= LONGEST_REPORTED_DURATION]
         curves.append({"returnPeriod": period, "points": points})
 
     return {"source": idf_table.source, "units": units.label("intensity"), "curves": curves}
+
+
+def rainfall_grid(table, units, quantity):
+    """
+    Tabulated intensity or depth by duration and return period, for the report.
+    """
+
+    if table is None: return None
+
+    periods = [period for period in table.return_periods if period in SUPPORTED_RETURN_PERIODS]
+    rows = []
+
+    for index, duration in enumerate(table.durations):
+
+        if duration > LONGEST_REPORTED_DURATION: break
+
+        intensities = [table.series(period)[index] for period in periods]
+        hours = duration / 60 if quantity == "depth" else 1
+        rows.append({"duration": duration, "values": [None if value is None else units.from_si(quantity, value * hours) for value in intensities]})
+
+    return {"source": table.label, "periods": periods, "rows": rows} if periods else None
 
 
 def location_details(outlet):
@@ -466,6 +490,7 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "substitution": substitution,
         },
         "culvert": culvert,
+        "rainfallTables": {"intensity": None if rainfall["overridden"] else rainfall_grid(idf_table, units, "intensity"), "depth": rainfall_grid(depth_table, units, "depth")},
         "idf": idf_curves(idf_table, units),
         "rainfallPoint": {"latitude": idf_table.latitude, "longitude": idf_table.longitude} if idf_table is not None and idf_table.latitude is not None else None,
         "frequencySource": frequency["source"],

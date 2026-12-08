@@ -18,7 +18,8 @@ from rasterio.errors import RasterioError
 
 from .culvert import TOOL_NAME, TOOL_VERSION
 from .culvert.design import SUPPORTED_RETURN_PERIODS, design_rational
-from .culvert.geometry import crs_label, site_extent
+from .culvert.geometry import crs_label, site_extent, to_wgs84
+from .culvert.noaa import RainfallUnavailable, fetch_rainfall
 from .culvert.project import inspect_project, load_rainfall_tables, output_file, rainfall_path, reference_folder, resolve_project_folder, save_inputs
 from .culvert.reference import load_reference_tables
 from .culvert.time_of_concentration import SHEET_FLOW_ROUGHNESS
@@ -145,6 +146,34 @@ def site_capture(app, design, browser_capture):
     return {"image": image, "extent": covered, "units": units, "crs": crs_label(definition)}
 
 
+def site_coordinates(inputs):
+    """
+    Latitude and longitude of the culvert, or of the drainage area when no culvert is set.
+    """
+
+    outlet = inputs.get("outlet") or {}
+    watershed = inputs.get("watershed") or {}
+    polygon = watershed.get("polygon")
+
+    if outlet.get("crs"):
+
+        point = (float(outlet["x"]), float(outlet["y"]))
+        definition = outlet["crs"]
+
+    elif polygon and watershed.get("crs"):
+
+        point = tuple(sum(vertex[axis] for vertex in polygon) / len(polygon) for axis in (0, 1))
+        definition = watershed["crs"]
+
+    else:
+
+        raise ValueError("Set the drainage area or culvert location in step 2 first, so the tool knows which site to ask NOAA about.")
+
+    longitude, latitude = to_wgs84([point], definition)[0]
+
+    return latitude, longitude
+
+
 def register_culvert_routes(app, application_root):
 
     app.config["CULVERT_APPLICATION_ROOT"] = application_root
@@ -194,6 +223,24 @@ def register_culvert_routes(app, application_root):
         path = save_inputs(folder, payload.get("inputs"))
 
         return jsonify(saved=path)
+
+    @app.post("/api/culvert/rainfall")
+    def download_rainfall():
+
+        payload = json_payload()
+        latitude, longitude = site_coordinates(payload.get("inputs") or {})
+        # A blank folder means the application folder, so the shipped sample stays unchanged.
+        folder = project_folder(payload) if str(payload.get("folder") or "").strip() else Path(application_root)
+
+        try:
+
+            names = fetch_rainfall(folder, latitude, longitude)
+
+        except RainfallUnavailable as error:
+
+            return jsonify(error=str(error)), 503
+
+        return jsonify(files=names, latitude=latitude, longitude=longitude)
 
     @app.post("/api/culvert/rational")
     def rational_method():

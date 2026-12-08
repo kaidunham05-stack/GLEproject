@@ -11,6 +11,7 @@ import unittest
 from aerial_viewer.culvert.design import design_rational
 from aerial_viewer.culvert.geometry import polygon_area_m2
 from aerial_viewer.culvert.hydraulics import Barrel, analyze_culvert, channel_normal_depth
+from aerial_viewer.culvert.noaa import fetch_rainfall
 from aerial_viewer.culvert.rainfall import UnitsRequired, parse_idf_text, read_idf_file
 from aerial_viewer.culvert.rational import composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
 from aerial_viewer.culvert.reference import load_reference_tables
@@ -392,8 +393,41 @@ class RainfallFileTests(unittest.TestCase):
 
         # P2 = 0.12 in (24-hr depth table value for 2 yr, read as a depth)
         self.assertAlmostEqual(design["tc"]["P2"], 0.12, places=6)
-        self.assertEqual(design["tc"]["P2Source"], "depth_in.csv (2-year, 24-hour)")
+        self.assertEqual(design["tc"]["P2Source"], "NOAA Atlas 14 Volume 8 Version 2 (depth_in.csv), 2-year 24-hour")
         self.assertTrue(any("miles from the NOAA rainfall point" in warning for warning in design["warnings"]))
+
+
+class NoaaDownloadTests(unittest.TestCase):
+    """
+    Downloads are checked before saving; no test contacts NOAA.
+    """
+
+    def test_both_tables_are_saved(self):
+
+        depth = NOAA_TABLE.replace("inches/hour", "inches").replace("Precipitation intensity", "Precipitation depth")
+
+        with TemporaryDirectory() as folder:
+
+            names = fetch_rainfall(folder, 43.076, -89.3908, lambda latitude, longitude, data: depth if data == "depth" else NOAA_TABLE)
+            self.assertEqual(names, ["intensity_in_per_hr.csv", "depth_in.csv"])
+            self.assertEqual(read_idf_file(Path(folder) / "data" / "rainfall" / "depth_in.csv").units, "in")
+
+    def test_error_page_keeps_existing_files(self):
+
+        with TemporaryDirectory() as folder:
+
+            with self.assertRaisesRegex(ValueError, "no rainfall data"):
+
+                fetch_rainfall(folder, 0, 0, lambda latitude, longitude, data: "Error 3.0: not within a project area")
+
+            self.assertFalse((Path(folder) / "data").exists())
+
+    def test_shipped_madison_tables(self):
+
+        folder = SAMPLE_RAINFALL.parent
+        intensity = read_idf_file(folder / "intensity_in_per_hr.csv")
+        self.assertAlmostEqual(intensity.intensity(25, 15).intensity / MILLIMETERS_PER_INCH, 5.06)
+        self.assertAlmostEqual(read_idf_file(folder / "depth_in.csv").depth_mm(2, 1440) / MILLIMETERS_PER_INCH, 2.83)
 
 
 class CulvertHydraulicsTests(unittest.TestCase):
@@ -527,6 +561,21 @@ class CulvertApiTests(unittest.TestCase):
         self.assertIsNone(project["referenceError"])
         self.assertTrue(project["reference"]["roadClasses"])
         self.assertEqual(project["rainfallFiles"][0]["units"], "in/hr")
+
+    def test_project_inspection_counts_images(self):
+
+        images = self.project / "images"
+        images.mkdir()
+        (images / "tile.tif").write_bytes(b"")
+        response = self.client.get("/api/culvert/project", query_string={"folder": str(self.project)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["datasets"][0]["files"], ["1 image(s)"])
+
+    def test_rainfall_download_needs_a_site(self):
+
+        response = self.client.post("/api/culvert/rainfall", json={"folder": str(self.project), "inputs": {}})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("step 2", response.json["error"])
 
     def test_units_must_be_confirmed(self):
 

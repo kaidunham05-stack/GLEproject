@@ -106,9 +106,11 @@ def inspect_project(folder, application_root):
 
         if key == "imagery" and not files: status = "Document image folder"
 
-        if key == "imagery": files = [f"{len(files)} image(s)"] if files else []
+        names = [path.name for path in files]
 
-        datasets.append({"key": key, "label": label, "folder": relative, "status": status, "required": requirement == "required", "files": [path.name for path in files], "note": note})
+        if key == "imagery" and files: names = [f"{len(files)} image(s)"]
+
+        datasets.append({"key": key, "label": label, "folder": relative, "status": status, "required": requirement == "required", "files": names, "note": note})
 
         if key == "rainfall": rainfall = [describe_rainfall(path) for path in files]
 

@@ -369,7 +369,9 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
 4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2, 100 ft
    default limit), shallow concentrated (paved/unpaved) and channel (Manning n,
    hydraulic radius). Minimum 5 min; optional override with a reason.
-5. **Design storm** – intensity table and optional depth table from
+5. **Design storm** – **Get NOAA rainfall for this site** downloads the Atlas 14
+   intensity and depth tables for the culvert location into `data/rainfall/`
+   (needs internet; sends only the coordinates). Or choose an intensity table and optional depth table from
    `data/rainfall/`, units confirmation, return period (a reason is required
    when it differs from the road class default), P2 and intensity override.
 6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
@@ -416,8 +418,9 @@ for display only. The report is recalculated from the same inputs as the screen.
   with the worked examples in WisDOT FDM 13-15-10.3.
 
 The user always confirms rainfall units before calculating. Intensities are
-interpolated on log–log axes and never extrapolated. `sample-project/` holds a
-synthetic test table (not NOAA data) for trying the tool without downloads.
+interpolated on log–log axes and never extrapolated. `sample-project/` holds NOAA
+Atlas 14 tables for downtown Madison (downloaded 2026-12-08) and a synthetic test
+table, for trying the tool without downloads.
 
 ### Worked example (check by hand)
 

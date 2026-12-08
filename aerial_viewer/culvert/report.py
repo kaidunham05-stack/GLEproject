@@ -503,10 +503,43 @@ def candidate_table(culvert, units, style):
     return table
 
 
+def duration_text(minutes):
+
+    return f"{minutes:g} min" if minutes < 120 else f"{minutes / 60:g} hr"
+
+
+def rainfall_section(design, style):
+    """
+    Print the rainfall tables used, so the intensity and P2 can be checked by hand.
+    """
+
+    story = []
+
+    for quantity, title in (("intensity", "Rainfall intensity"), ("depth", "Rainfall depth")):
+
+        table = design["rainfallTables"][quantity]
+
+        if not table: continue
+
+        digits = 2 if design["unitSystem"] == "US" else 1
+        rows = [["Duration", *[f"{period:g}-yr" for period in table["periods"]]]]
+
+        for row in table["rows"]:
+
+            rows.append([duration_text(row["duration"]), *[fixed(value, digits) for value in row["values"]]])
+
+        first = 1.1 * inch
+        widths = [first, *[(CONTENT_WIDTH - first) / len(table["periods"])] * len(table["periods"])]
+        caption = f'{title} ({design["units"][quantity]}) by duration and return period. Source: {table["source"]}'
+        story.append(KeepTogether([table_caption(caption, style), grid_table(rows, widths, style), Spacer(1, 6)]))
+
+    return story
+
+
 def hydraulics_section(design, style):
 
     culvert = design["culvert"]
-    story = [CondPageBreak(3 * inch), Paragraph("5. Culvert Hydraulic Analysis", style["h1"])]
+    story = [CondPageBreak(4.5 * inch if culvert else 1.5 * inch), Paragraph("5. Culvert Hydraulic Analysis", style["h1"])]
 
     if not culvert:
 
@@ -730,6 +763,7 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     story.extend(watershed_section(design, map_png, style))
     story.extend(land_cover_section(design, style))
     story.extend(peak_flow_section(design, idf_png, style))
+    story.extend(rainfall_section(design, style))
     story.extend(hydraulics_section(design, style))
     story.extend(warnings_section(design, style))
     story.extend(references_section(design, data_sources or [], style))
