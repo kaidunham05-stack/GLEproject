@@ -346,11 +346,11 @@ when needed. [GDAL GeoTIFF georeferencing](https://gdal.org/en/stable/drivers/ra
 
 ## Culvert peak flow and PDF report
 
-**Culvert → Rational Method peak flow & report…** opens a movable workflow
+**Culvert → Peak flow, culvert size & report…** opens a movable workflow
 window beside the map. It implements the rainfall, time of concentration,
 Rational Method and PDF report phases of `requirements/` (Miscellaneous.md §3,
-phases 2, 3, 4 and 6). Polygon features, HDS-5 culvert sizing, DEM, soils and
-the NRCS method are not built yet; the report says so.
+phases 2, 3, 4 and 6) and FHWA HDS-5 culvert sizing. Polygon features, DEM, soil
+maps and the NRCS method are not built yet.
 
 Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalculation):
 
@@ -364,6 +364,8 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    Use a projected CRS (EPSG:7599 for Dane County); Web Mercator is flagged.
 3. **Land cover** – percent of area per land cover. C comes from
    `reference/hydrology/runoff_coefficients.csv`; edited values are reported.
+   Rural rows list C by soil type. **Use traced** sets a row's percent from a
+   **Measure → Area** outline, or a flow segment's length from **Measure → Distance**.
 4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2, 100 ft
    default limit), shallow concentrated (paved/unpaved) and channel (Manning n,
    hydraulic radius). Minimum 5 min; optional override with a reason.
@@ -372,9 +374,14 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    when it differs from the road class default), P2 and intensity override.
 6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
    Q = Ku·(Cf·C)·i·A with the substituted values and any warnings.
-7. **Report** – title, prepared by, date and notes, then **Generate Report**.
+7. **Culvert** – length, slope, inlet invert, road low point and (optional)
+   subgrade shoulder elevation, type (round concrete, round metal, concrete box),
+   inlet, 1–6 barrels and tailwater (typed, or normal depth in the downstream
+   channel). **Size Culvert** picks the smallest listed size that passes, or
+   checks a chosen size, and runs the larger check storms.
+8. **Report** – title, prepared by, date and notes, then **Generate Report**.
    Files go to `<project>/output/`: `<name>_culvert_report_<YYYY-MM-DD>.pdf`,
-   `results.csv` (Outputs.md §6.1; culvert columns blank for now) and
+   `results.csv` (Outputs.md §6.1) and
    `watershed.geojson`.
 
 **Save project** writes the inputs to `<project>/culvert-project.json`;
@@ -402,8 +409,11 @@ for display only. The report is recalculated from the same inputs as the screen.
   and `reference/criteria/design_criteria.csv` (DataInputs.md §9). Every row has a
   `source`. The runoff coefficients and frequency factors are transcribed from
   FHWA HEC-22 Tables 3-1 and 3-2 (C is the midpoint of each range; confirm or
-  replace with WisDOT FDM Chapter 13 values). The design criteria rows are
-  `PLACEHOLDER` until the team sources them; the tool and report flag them.
+  replace with WisDOT FDM Chapter 13 values). The design criteria cite
+  WisDOT FDM 13-10 and 13-15. A `PLACEHOLDER` row is flagged and blocks sizing.
+- `reference/culverts/`: HDS-5 Table A.1 inlet constants, WisDOT entrance loss
+  coefficients, and standard sizes with Manning's n. Tests compare the results
+  with the worked examples in WisDOT FDM 13-15-10.3.
 
 The user always confirms rainfall units before calculating. Intensities are
 interpolated on log–log axes and never extrapolated. `sample-project/` holds a

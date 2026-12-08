@@ -10,6 +10,7 @@ from math import asin, cos, radians, sin, sqrt
 
 from .geometry import area_distortion_warning, crs_label, edge_lengths_m, polygon_area_m2, to_wgs84
 from .rational import RATIONAL_MAX_AREA_M2, composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
+from .sizing import culvert_requested, size_culvert
 from .time_of_concentration import MINIMUM_RATIONAL_TC_MINUTES, time_of_concentration
 from .units import QUANTITIES, DisplayUnits, normalize_unit_system
 from . import TOOL_NAME, TOOL_VERSION
@@ -220,6 +221,48 @@ def location_details(outlet):
     return {"x": float(x), "y": float(y), "crs": crs_label(definition), "longitude": longitude, "latitude": latitude}
 
 
+def check_storm_flows(return_period, criteria, rainfall, idf_table, duration, C, area_m2, reference):
+    """
+    Peak flows for the next larger storm and the criteria's check storm (FDM 13-10-1.4.2).
+    """
+
+    larger = [period for period in SUPPORTED_RETURN_PERIODS if period > return_period]
+    periods = sorted({*larger[:1], *[period for period in larger if period == criteria["check_return_period_yr"]]})
+    flows = []
+
+    for period in periods:
+
+        available = not rainfall["overridden"] and idf_table is not None and idf_table.has_return_period(period)
+
+        if not available:
+
+            flows.append((period, None))
+            continue
+
+        intensity = idf_table.intensity(period, duration).intensity
+        flows.append((period, rational_peak_flow(C, intensity, area_m2, reference.frequency_factor(period)["cf"]).Q_peak))
+
+    return flows
+
+
+def culvert_result(culvert, peak, criteria, check_flows, units, reference):
+    """
+    Size the culvert, or explain why it cannot be sized without blocking the peak flow.
+    """
+
+    if not culvert_requested(culvert): return None
+
+    try:
+
+        if criteria["placeholder"]: raise ValueError(f"Culvert step: the design limits for '{criteria['road_class']}' are PLACEHOLDER values. Add sourced limits to reference/criteria/design_criteria.csv.")
+
+        return size_culvert(culvert, peak.Q_peak, check_flows(), units, criteria, reference)
+
+    except ValueError as error:
+
+        return {"error": str(error)}
+
+
 def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
     """
     Return every value, step, warning and assumption of a Rational Method design.
@@ -269,6 +312,13 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
     rainfall = design_intensity(storm, return_period, Tc.used_minutes, units, idf_table, warnings)
     frequency = reference.frequency_factor(return_period)
     peak = rational_peak_flow(C, rainfall["intensity"], area_m2, frequency["cf"])
+    check_flows = lambda: check_storm_flows(return_period, criteria, rainfall, idf_table, Tc.used_minutes, C, area_m2, reference)
+    culvert = culvert_result(inputs.get("culvert"), peak, criteria, check_flows, units, reference)
+
+    sample_rainfall = any(table is not None and "synthetic" in table.source.lower() for table in (idf_table, depth_table)) and not rainfall["overridden"]
+
+    if sample_rainfall: warnings.append("Rainfall is the synthetic sample table, not NOAA Atlas 14 data. Do not use the results for a real site.")
+
     location = location_details(inputs.get("outlet"))
     distance_warning = rainfall_point_warning(idf_table, location)
 
@@ -295,6 +345,17 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
         "Rainfall intensity is interpolated linearly between tabulated durations on log–log axes; values are not extrapolated.",
         "Calculations are performed in SI units and converted for display; US results include the exact 1.008 acre·in/h to ft³/s factor.",
     ])
+
+    culvert_sized = culvert is not None and "error" not in culvert
+
+    if culvert_sized:
+
+        warnings.extend(culvert["warnings"])
+        assumptions.extend([
+            "Culvert headwater by FHWA HDS-5: the larger of inlet control and outlet control, with outlet control by the full-flow approximation h0 = max(TW, (dc + D) / 2).",
+            "Flow divides equally between identical barrels, and the headwater pool has no velocity head or storage. Flow over the road is not modelled.",
+            "Pipe cover, wall thickness, structural strength, debris, ice and fish passage are not checked.",
+        ])
 
     if area_source != "Entered by user": assumptions.append("Drainage area is the planar area of the measured polygon in the projected map CRS; it was not delineated from a DEM.")
 
@@ -404,6 +465,7 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "equation": "Q = Ku × (Cf C) × i × A",
             "substitution": substitution,
         },
+        "culvert": culvert,
         "idf": idf_curves(idf_table, units),
         "rainfallPoint": {"latitude": idf_table.latitude, "longitude": idf_table.longitude} if idf_table is not None and idf_table.latitude is not None else None,
         "frequencySource": frequency["source"],

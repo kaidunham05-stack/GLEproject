@@ -1,0 +1,10 @@
+shape,material,inlet_edge,ke,source
+circular,RCP,Square edge with headwall,0.5,WisDOT FDM 13-15 Attachment 5.1 (1997)
+circular,RCP,Groove end with headwall,0.2,WisDOT FDM 13-15 Attachment 5.1 (1997)
+circular,RCP,Groove end projecting,0.2,WisDOT FDM 13-15 Attachment 5.1 (1997)
+circular,CMP,Headwall,0.5,WisDOT FDM 13-15 Attachment 5.1 (1997)
+circular,CMP,Mitered to slope,0.7,WisDOT FDM 13-15 Attachment 5.1 (1997)
+circular,CMP,Projecting,0.9,WisDOT FDM 13-15 Attachment 5.1 (1997)
+box,RCB,Wingwalls flared 30 to 75 degrees,0.4,WisDOT FDM 13-15 Attachment 5.1 (1997)
+box,RCB,Wingwalls flared 15 degrees,0.5,WisDOT FDM 13-15 Attachment 5.1 (1997)
+box,RCB,Wingwalls parallel (0 degrees),0.7,WisDOT FDM 13-15 Attachment 5.1 (1997)

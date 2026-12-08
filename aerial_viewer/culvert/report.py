@@ -24,10 +24,10 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import CondPageBreak, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .figures import idf_chart, location_map
+from .figures import culvert_profile, idf_chart, location_map, rating_curve
 from .geometry import to_wgs84
 from .project import output_folder, safe_file_stem
-from .units import CUBIC_METERS_PER_CUBIC_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
+from .units import CUBIC_METERS_PER_CUBIC_FOOT, METERS_PER_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
 
 
 FONT = "ReportSans"
@@ -38,7 +38,9 @@ REFERENCES = [
     "USDA Natural Resources Conservation Service (1986). Urban Hydrology for Small Watersheds, Technical Release 55 (TR-55), 2nd ed. Time of concentration (Chapter 3, Table 3-1, Figure 3-1, Appendix F).",
     "USDA NRCS (2010). National Engineering Handbook Part 630, Chapter 15: Time of Concentration.",
     "NOAA National Weather Service. NOAA Atlas 14 Precipitation-Frequency Atlas of the United States; Precipitation Frequency Data Server (PFDS).",
-    "Federal Highway Administration (2012). Hydraulic Design of Highway Culverts, Hydraulic Design Series No. 5, 3rd ed. (HDS-5), FHWA-HIF-12-026. Cited for culvert hydraulics, which are not evaluated in this version.",
+    "Federal Highway Administration (2012). Hydraulic Design of Highway Culverts, Hydraulic Design Series No. 5, 3rd ed. (HDS-5), FHWA-HIF-12-026. Inlet and outlet control (Chapter 3, Appendix A, Table A.1).",
+    "Wisconsin Department of Transportation. Facilities Development Manual, Section 13-10 Hydrology (2026), Table 1.2 design frequency, and Section 13-15 Hydraulic Design of Culverts (1997), allowable headwater and Attachment 5.1 entrance loss coefficients.",
+    "Chow, V. T. (1959). Open-Channel Hydraulics. McGraw-Hill. Manning's n for concrete culverts.",
 ]
 ACCENT = colors.HexColor("#176e96")
 PALE = colors.HexColor("#eef4f7")
@@ -46,6 +48,8 @@ GRID = colors.HexColor("#8a8a8a")
 PAGE_WIDTH, PAGE_HEIGHT = letter
 MARGIN = 0.75 * inch
 CONTENT_WIDTH = PAGE_WIDTH - 2 * MARGIN
+# ReportLab insets text by 6 pt inside the frame; removing it lines text up with tables.
+FRAME_PADDING = 6
 
 
 def register_fonts():
@@ -75,9 +79,26 @@ def styles():
         "subtitle": ParagraphStyle("Subtitle", parent=body, fontSize=10, leading=13, textColor=colors.HexColor("#333333")),
         "h1": ParagraphStyle("Heading1", parent=body, fontName=BOLD_FONT, fontSize=12.5, leading=16, spaceBefore=10, spaceAfter=5, textColor=ACCENT),
         "h2": ParagraphStyle("Heading2", parent=body, fontName=BOLD_FONT, fontSize=10, leading=13, spaceBefore=7, spaceAfter=3),
-        "equation": ParagraphStyle("Equation", parent=body, fontName=FONT, fontSize=9, leading=13, leftIndent=14, spaceBefore=1, spaceAfter=1),
+        "equation": ParagraphStyle("Equation", parent=body, fontName=FONT, fontSize=9, leading=16, leftIndent=14, spaceBefore=1, spaceAfter=1),
+        "tableCaption": ParagraphStyle("TableCaption", parent=body, fontSize=7.5, leading=9.5, spaceBefore=5, spaceAfter=3, keepWithNext=1, textColor=colors.HexColor("#333333")),
+        "counts": {"Table": 0, "Figure": 0},
         "caption": ParagraphStyle("Caption", parent=body, fontSize=7.5, leading=9.5, alignment=TA_CENTER, textColor=colors.HexColor("#333333")),
     }
+
+
+def numbered(kind, caption, style):
+    """
+    Number tables and figures in the order they are added to the report.
+    """
+
+    style["counts"][kind] += 1
+
+    return f'{kind} {style["counts"][kind]}. {caption}'
+
+
+def table_caption(caption, style):
+
+    return Paragraph(text(numbered("Table", caption, style)), style["tableCaption"])
 
 
 def text(value):
@@ -141,7 +162,7 @@ def figure(png, width, caption, style):
     height = width * pixel_height / pixel_width
     image = Image(BytesIO(png), width=width, height=height)
 
-    return KeepTogether([image, Spacer(1, 3), Paragraph(text(caption), style["caption"]), Spacer(1, 6)])
+    return KeepTogether([image, Spacer(1, 3), Paragraph(text(numbered("Figure", caption, style)), style["caption"]), Spacer(1, 6)])
 
 
 class NumberedCanvas(Canvas):
@@ -186,7 +207,7 @@ def page_decorations(design, produced):
         canvas.setFont(FONT, 7.5)
         canvas.setFillColor(colors.HexColor("#444444"))
         canvas.drawString(MARGIN, PAGE_HEIGHT - 0.5 * inch, project_name)
-        canvas.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.5 * inch, "Drainage Culvert Design Report – Peak Flow")
+        canvas.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.5 * inch, "Drainage Culvert Design Report")
         canvas.line(MARGIN, PAGE_HEIGHT - 0.55 * inch, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.55 * inch)
         canvas.line(MARGIN, 0.6 * inch, PAGE_WIDTH - MARGIN, 0.6 * inch)
         canvas.drawString(MARGIN, 0.45 * inch, f"{produced} · Prepared by {prepared_by} · {tool}")
@@ -208,6 +229,23 @@ def location_text(location):
     return f'{latitude_text}, {longitude_text} (WGS84); X {location["x"]:,.2f}, Y {location["y"]:,.2f} ({location["crs"]})'
 
 
+def culvert_summary_rows(culvert, units):
+
+    if not culvert: return [["Culvert", "Not sized – complete the Culvert step in the tool"]]
+
+    if not culvert["selected"]: return [["Culvert", "No listed size passes (see Section 5)"]]
+
+    selected = culvert["selected"]
+    verdict = "PASS" if culvert["passes"] else "FAIL"
+    heading = "Recommended culvert" if culvert["automatic"] else "Selected culvert"
+
+    return [
+        [heading, f'{culvert["label"]} – {verdict}'],
+        ["Headwater", f'{fixed(selected["hw"])} {units["length"]} deep (HW/D = {selected["hwOverD"]:.2f}); elevation {fixed(selected["hwElevation"])} {units["length"]}; {selected["control"].lower()} control'],
+        ["Outlet velocity", f'{fixed(selected["velocity"], 1)} {units["velocity"]}'],
+    ]
+
+
 def summary_section(design, produced, style):
 
     project = design["project"]
@@ -216,7 +254,7 @@ def summary_section(design, produced, style):
     storm = design["storm"]
     title = project["title"] or project["name"] or "Culvert project"
     unit_system = "US customary" if design["unitSystem"] == "US" else "SI (metric)"
-    story = [Paragraph(text(title), style["title"]), Paragraph("Drainage Culvert Design Report – Rational Method Peak Flow", style["subtitle"]), Spacer(1, 8)]
+    story = [Paragraph(text(title), style["title"]), Paragraph("Rational Method peak flow and FHWA HDS-5 culvert sizing", style["subtitle"]), Spacer(1, 4), Paragraph("1. Design Summary", style["h1"])]
     title_rows = [
         ["Project", project["name"] or "—"],
         ["Location", location_text(design["location"])],
@@ -226,10 +264,13 @@ def summary_section(design, produced, style):
         ["Road classification", project["roadTypeLabel"]],
         ["Tool version", f'{design["tool"]["name"]} v{design["tool"]["version"]}; produced {produced}'],
     ]
+    story.append(table_caption("Project information", style))
     story.append(grid_table(title_rows, [1.5 * inch, CONTENT_WIDTH - 1.5 * inch], style, header=False))
     story.append(Spacer(1, 10))
 
-    status = "Peak flow computed" if not design["warnings"] else f'Peak flow computed with {len(design["warnings"])} warning(s) – see Section 6'
+    culvert = design["culvert"]
+    computed = "Culvert sized" if culvert and culvert["selected"] else "Peak flow computed"
+    status = computed if not design["warnings"] else f'{computed} with {len(design["warnings"])} warning(s) – see Section 6'
     summary_heading_style = ParagraphStyle("SummaryTitle", parent=style["cellBold"], textColor=colors.white, fontSize=9.5)
     summary_rows = [
         [Paragraph("Design summary", summary_heading_style), ""],
@@ -239,8 +280,7 @@ def summary_section(design, produced, style):
         ["Time of concentration", f'{storm["duration"]:.1f} min'],
         ["Design rainfall intensity", f'{storm["intensity"]:.2f} {units["intensity"]}'],
         ["Design peak flow (Q)", peak["QText"]],
-        ["Recommended culvert", "Not evaluated – culvert hydraulics (HDS-5 inlet/outlet control) are not part of this version"],
-        ["Headwater depth / outlet velocity", "Not evaluated"],
+        *culvert_summary_rows(culvert, units),
         ["Status", status],
     ]
     summary = grid_table(summary_rows, [2.1 * inch, CONTENT_WIDTH - 2.1 * inch], style, header=False)
@@ -251,6 +291,7 @@ def summary_section(design, produced, style):
         ("BOX", (0, 0), (-1, -1), 1.4, colors.black),
         ("BACKGROUND", (0, 6), (-1, 6), PALE),
     ]))
+    story.append(table_caption("Design summary", style))
     story.append(summary)
     story.append(Spacer(1, 8))
     story.append(Paragraph(text(LIMITATION), style["small"]))
@@ -269,7 +310,7 @@ def watershed_section(design, map_png, style):
     watershed = design["watershed"]
     tc = design["tc"]
     story = [Paragraph("2. Site and Watershed", style["h1"])]
-    caption = "Figure 1. Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area, numbered vertices and the culvert location (triangle). Grid north is up."
+    caption = "Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area, design peak flow, culvert size, numbered vertices and the culvert location (triangle). Grid north is up."
     location_figure = figure(map_png, CONTENT_WIDTH * 0.92, caption, style)
 
     if location_figure is not None:
@@ -289,7 +330,7 @@ def watershed_section(design, map_png, style):
         ["Elevation range", "Not available", "No DEM is used in this version"],
         ["Time of concentration", f'{tc["used"]:.1f} min', "NRCS TR-55 segmental method" if not tc["overridden"] else f'User override: {tc["overrideReason"]}'],
     ]
-    story.append(KeepTogether([Paragraph("Watershed characteristics", style["h2"]), grid_table(rows, [1.8 * inch, 1.5 * inch, CONTENT_WIDTH - 3.3 * inch], style)]))
+    story.append(KeepTogether([table_caption("Watershed characteristics", style), grid_table(rows, [1.8 * inch, 1.5 * inch, CONTENT_WIDTH - 3.3 * inch], style)]))
 
     if watershed.get("edges"):
 
@@ -301,7 +342,8 @@ def watershed_section(design, map_png, style):
 
         edge_rows.append(["Perimeter", "", fixed(watershed["perimeter"], 0)])
         edge_table = grid_table(edge_rows, [1.0 * inch, 1.2 * inch, 1.4 * inch], style, bold_last=True)
-        story.append(KeepTogether([Paragraph("Measured boundary dimensions", style["h2"]), edge_table, Spacer(1, 3), Paragraph("Vertex numbers match Figure 1. Lengths are planar distances in the map CRS.", style["small"])]))
+        edge_table.hAlign = "LEFT"
+        story.append(KeepTogether([table_caption("Measured boundary dimensions", style), edge_table, Spacer(1, 3), Paragraph("Vertex numbers match Figure 1. Lengths are planar distances in the map CRS.", style["small"])]))
 
     return story
 
@@ -315,16 +357,16 @@ def land_cover_section(design, style):
 
     for row in land_cover["rows"]:
 
-        rows.append([row["label"], fixed(row["area"], 2), f'{row["percent"]:.1f}%', f'{row["c"]:.2f}', f'{row["c"] * row["percent"] / 100:.3f}', row["source"]])
+        rows.append([row["label"], fixed(row["area"], 2), f'{row["percent"]:.1f}%', coefficient(row["c"]), f'{row["c"] * row["percent"] / 100:.3f}', row["source"]])
 
     total_area = sum(row["area"] for row in land_cover["rows"])
     total_percent = sum(row["percent"] for row in land_cover["rows"])
     rows.append(["Composite", fixed(total_area, 2), f"{total_percent:.1f}%", f'{land_cover["C"]:.2f}', f'{land_cover["C"]:.3f}', "Σ(Cj × Aj) / ΣA"])
     widths = [1.75 * inch, 0.85 * inch, 0.65 * inch, 0.45 * inch, 0.8 * inch, CONTENT_WIDTH - 4.5 * inch]
-    story.append(KeepTogether([grid_table(rows, widths, style, bold_last=True)]))
+    story.append(KeepTogether([table_caption("Land cover and composite runoff coefficient", style), grid_table(rows, widths, style, bold_last=True)]))
     story.append(Spacer(1, 5))
-    story.append(Paragraph(f"Composite runoff coefficient C = Σ(C<sub>j</sub> A<sub>j</sub>) / ΣA = <b>{land_cover['C']:.2f}</b> (unrounded {land_cover['C']:.4f}). Coefficients come from reference/hydrology/runoff_coefficients.csv with the source shown for each row; rows marked “Entered by user” were typed or edited in the interface. Displayed values are rounded; calculations use full precision.", style["body"]))
-    story.append(Paragraph("Land cover was entered as area fractions in the interface; it was not read from a land-cover raster or estimated from imagery, so no land cover map is included. Hydrologic soil groups are not used by the Rational Method; no soils map is included.", style["body"]))
+    story.append(Paragraph(f"Composite runoff coefficient C = Σ(Cj × Aj) / ΣA = <b>{land_cover['C']:.2f}</b> (unrounded {land_cover['C']:.4f}). Coefficients come from reference/hydrology/runoff_coefficients.csv with the source shown for each row; rows marked “Entered by user” were typed or edited in the interface. Displayed values are rounded; calculations use full precision.", style["body"]))
+    story.append(Paragraph("Land cover percentages were typed or traced on the imagery in the interface; land cover was not read from a land-cover raster or estimated from imagery, so no land cover map is included. Soil type enters through the chosen runoff coefficient (sandy, loam or clay rows); no soils map is included.", style["body"]))
 
     return story
 
@@ -367,18 +409,18 @@ def peak_flow_section(design, idf_png, style):
     story = [CondPageBreak(3 * inch), Paragraph("4. Design Storm and Peak Flow", style["h1"])]
     storm_rows = [
         ["Item", "Value"],
-        ["Design return period", f'{storm["returnPeriod"]:g} years (default for {design["project"]["roadTypeLabel"].lower()}: {storm["defaultReturnPeriod"]} years)'],
+        ["Design return period", f'{storm["returnPeriod"]:g} years (default for {design["project"]["roadTypeLabel"].lower()}: {storm["defaultReturnPeriod"]:g} years)'],
         ["Storm duration", f'{storm["duration"]:.1f} min (equal to Tc)'],
         ["Rainfall intensity", f'{storm["intensity"]:.2f} {units["intensity"]}'],
         ["Rainfall source", storm["source"]],
     ]
-    story.append(KeepTogether([grid_table(storm_rows, [1.8 * inch, CONTENT_WIDTH - 1.8 * inch], style)]))
+    story.append(KeepTogether([table_caption("Design storm", style), grid_table(storm_rows, [1.8 * inch, CONTENT_WIDTH - 1.8 * inch], style)]))
     story.append(Paragraph("Step 1 – Time of concentration (NRCS TR-55 segmental method)", style["h2"]))
 
     if tc["segments"]:
 
         widths = [1.35 * inch, 0.8 * inch, 0.6 * inch, 1.9 * inch, 0.8 * inch, CONTENT_WIDTH - 5.45 * inch]
-        story.append(KeepTogether([grid_table(tc_rows(design), widths, style)]))
+        story.append(KeepTogether([table_caption("Time of concentration by segment", style), grid_table(tc_rows(design), widths, style)]))
         story.append(Spacer(1, 3))
         equations = sorted({segment["equation"] for segment in tc["segments"]})
 
@@ -432,7 +474,7 @@ def peak_flow_section(design, idf_png, style):
         Paragraph(f'<b>Q = {text(peak["QText"])}</b>', style["equation"]),
     ]
     story.append(KeepTogether(peak_step))
-    caption = "Figure 2. Rainfall intensity–duration–frequency curves with the design point (star) at the time of concentration."
+    caption = "Rainfall intensity–duration–frequency curves with the design point (star) at the time of concentration."
     chart = figure(idf_png, CONTENT_WIDTH * 0.85, caption, style)
 
     if chart is not None: story.append(chart)
@@ -440,13 +482,95 @@ def peak_flow_section(design, idf_png, style):
     return story
 
 
-def hydraulics_section(style):
+def candidate_table(culvert, units, style):
 
-    return [
-        CondPageBreak(1.5 * inch),
-        Paragraph("5. Culvert Hydraulic Analysis", style["h1"]),
-        Paragraph("Not evaluated in this version. Inlet- and outlet-control headwater (FHWA HDS-5), outlet velocity, the candidate culvert table, performance curve and profile sketch will be added with the culvert-sizing step. Use the design peak flow above as the input to that analysis.", style["body"]),
+    length = units["length"]
+    rows = [["Size", f"Inlet HW ({length})", f"Outlet HW ({length})", "Control", "HW/D", f"HW elev. ({length})", f"Freeboard ({length})", f'Velocity ({units["velocity"]})', "Result"]]
+    selected_row = None
+
+    for index, row in enumerate(culvert["candidates"], start=1):
+
+        if culvert["selected"] and row["key"] == culvert["selected"]["key"]: selected_row = index
+
+        verdict = "Pass" if row["passes"] else f'Fail: {"; ".join(row["reasons"])}'
+        rows.append([row["label"], fixed(row["inletHw"]), fixed(row["outletHw"]), row["control"], fixed(row["hwOverD"]), fixed(row["hwElevation"]), fixed(row["freeboard"]), fixed(row["velocity"], 1), verdict])
+
+    widths = [0.95 * inch, 0.68 * inch, 0.68 * inch, 0.65 * inch, 0.5 * inch, 0.75 * inch, 0.8 * inch, 0.7 * inch]
+    table = grid_table(rows, [*widths, CONTENT_WIDTH - sum(widths)], style)
+
+    if selected_row: table.setStyle(TableStyle([("BACKGROUND", (0, selected_row), (-1, selected_row), PALE), ("BOX", (0, selected_row), (-1, selected_row), 1.2, colors.black)]))
+
+    return table
+
+
+def hydraulics_section(design, style):
+
+    culvert = design["culvert"]
+    story = [CondPageBreak(3 * inch), Paragraph("5. Culvert Hydraulic Analysis", style["h1"])]
+
+    if not culvert:
+
+        story.append(Paragraph("The culvert was not sized. Complete the Culvert step in the tool and generate the report again.", style["body"]))
+
+        return story
+
+    units = design["units"]
+    length = units["length"]
+    criteria = culvert["criteria"]
+    inlet = culvert["reference"]["inlet"]
+    elevation_note = "Surveyed" if culvert["surveyed"] else "Assumed, not surveyed"
+    tailwater_source = "Normal depth in the downstream channel (Manning)" if culvert["tailwaterMethod"] == "channel" else "Entered by user"
+    shoulder = f'{fixed(culvert["shoulderElevation"])} {length}' if culvert["shoulderElevation"] is not None else "Not entered"
+    input_rows = [
+        ["Item", "Value", "Source"],
+        ["Culvert type", f'{culvert["barrels"]} barrel{"s" if culvert["barrels"] > 1 else ""}, {culvert["materialLabel"]}; n = {culvert["n"]:.3f}', culvert["reference"]["sizeSource"]],
+        ["Inlet", f'{inlet["inlet_edge"]}; K = {inlet["k"]:g}, M = {inlet["m"]:g}, c = {inlet["c"]:g}, Y = {inlet["y"]:g}, ke = {inlet["ke"]:g}', f'{inlet["source"]}; ke from {inlet["ke_source"]}'],
+        ["Length and slope", f'{fixed(culvert["length"], 1)} {length} at {culvert["slope"] * 100:.2f}%', "Entered by user"],
+        ["Inlet / outlet invert", f'{fixed(culvert["inletInvert"])} / {fixed(culvert["outletInvert"])} {length}', f"{elevation_note}; outlet from length × slope"],
+        ["Road low point", f'{fixed(culvert["roadElevation"])} {length}', elevation_note],
+        ["Subgrade shoulder", shoulder, elevation_note if culvert["shoulderElevation"] is not None else "Headwater checked against the road low point"],
+        ["Tailwater depth", f'{fixed(culvert["tailwater"])} {length}', tailwater_source],
+        ["Limits", f'HW/D ≤ {criteria["maxHwOverD"]:g}; freeboard ≥ {criteria["minFreeboard"]:g} {length}; velocity warning above {fixed(criteria["maxVelocity"], 1)} {units["velocity"]}', design["criteriaSource"]],
     ]
+    story.append(KeepTogether([table_caption("Culvert inputs and design limits", style), grid_table(input_rows, [1.25 * inch, 2.65 * inch, CONTENT_WIDTH - 3.9 * inch], style)]))
+    candidates_caption = f'Sizes tried for the {design["storm"]["returnPeriod"]:g}-year storm, Q = {design["peak"]["QText"]} (chosen size outlined)'
+    story.append(KeepTogether([table_caption(candidates_caption, style), candidate_table(culvert, units, style)]))
+    selected = culvert["selected"]
+
+    if not selected:
+
+        story.append(Paragraph("<b>No listed size passes.</b> Add barrels, change the shape, or raise the road.", style["body"]))
+
+        return story
+
+    verdict = "passes" if culvert["passes"] else "does not pass"
+    controlling = selected["control"].lower()
+    story.append(KeepTogether([
+        Paragraph("Controlling headwater", style["h2"]),
+        Paragraph("Inlet control, unsubmerged: HW/D = Hc/D + K [Q/(A D<super>0.5</super>)]<super>M</super> + Ks S &nbsp; (up to 3.5)", style["equation"]),
+        Paragraph("Inlet control, submerged: HW/D = c [Q/(A D<super>0.5</super>)]<super>2</super> + Y + Ks S &nbsp; (4.0 and above; linear between, US units)", style["equation"]),
+        Paragraph("Outlet control: HW = h0 + H − L S, with H = [1 + ke + 29 n² L / R<super>1.33</super>] V² / 2g &nbsp; (US units)", style["equation"]),
+        Paragraph(f'Flow per barrel = {fixed(selected["flowPerBarrel"], 2)} {text(units["flow"])}; critical depth = {fixed(selected["criticalDepth"])} {length}; h0 = {fixed(selected["h0"])} {length}; H = {fixed(selected["H"])} {length}; Ks = {inlet["slope_correction"]:g}', style["equation"]),
+        Paragraph(f'Inlet HW = {fixed(selected["inletHw"])} {length}; outlet HW = {fixed(selected["outletHw"])} {length} → <b>{controlling} control, HW = {fixed(selected["hw"])} {length}</b>', style["equation"]),
+        Paragraph(f'The {text(culvert["label"])} culvert <b>{verdict}</b> the design limits.', style["body"]),
+    ]))
+
+    if culvert["checks"]:
+
+        check_rows = [["Check storm", f'Peak flow ({units["flow"]})', f"HW elevation ({length})", "Road"]]
+
+        for check in culvert["checks"]:
+
+            road = "Not evaluated" if check["Q"] is None else "Stays below the road" if check["belowRoad"] else "Overtops the road"
+            check_rows.append([f'{check["returnPeriod"]:g}-year', fixed(check["Q"], 1), fixed(check["hwElevation"]), road])
+
+        story.append(KeepTogether([table_caption("Check storms for the chosen culvert", style), grid_table(check_rows, [1.3 * inch, 1.6 * inch, 1.6 * inch, CONTENT_WIDTH - 4.5 * inch], style)]))
+
+    story.append(Spacer(1, 8))
+    story.append(figure(rating_curve(culvert, design["peak"]["Q"], units), CONTENT_WIDTH * 0.85, "Headwater rating curve for the chosen culvert. Flow over the road is not modelled.", style))
+    story.append(figure(culvert_profile(culvert, units), CONTENT_WIDTH * 0.85, "Culvert profile at the design storm. The vertical scale is exaggerated and the embankment is schematic.", style))
+
+    return story
 
 
 def warnings_section(design, style):
@@ -477,7 +601,7 @@ def warnings_section(design, style):
 
 def references_section(design, data_sources, style):
 
-    story = [CondPageBreak(2 * inch), Paragraph("7. References and Data Sources", style["h1"]), Paragraph("Data sources", style["h2"])]
+    story = [CondPageBreak(2 * inch), Paragraph("7. References and Data Sources", style["h1"])]
     rows = [["Dataset", "Source / file", "Date"]]
 
     for source in data_sources:
@@ -492,7 +616,7 @@ def references_section(design, data_sources, style):
 
     if location: rows.append(["Coordinate system", f'{location["crs"]}', "—"])
 
-    story.append(KeepTogether([grid_table(rows, [1.4 * inch, CONTENT_WIDTH - 2.4 * inch, 1.0 * inch], style)]))
+    story.append(KeepTogether([table_caption("Data sources", style), grid_table(rows, [1.4 * inch, CONTENT_WIDTH - 2.4 * inch, 1.0 * inch], style)]))
     story.append(Paragraph("Design references", style["h2"]))
 
     for reference in REFERENCES:
@@ -538,7 +662,7 @@ RESULT_COLUMNS = ["crossing", "drainage_area_ac", "composite_c", "composite_cn",
 
 def write_results_csv(design, directory, produced):
     """
-    Outputs.md §6.1 results row in US units; culvert columns stay blank until HDS-5 sizing exists.
+    Outputs.md §6.1 results row in US units; culvert columns stay blank until the culvert is sized.
     """
 
     storm = design["storm"]
@@ -554,6 +678,15 @@ def write_results_csv(design, directory, produced):
         "peak_flow_cfs": f'{design["peak"]["QSI"] / CUBIC_METERS_PER_CUBIC_FOOT:.1f}',
         "calculated_at": produced,
     }
+    culvert = design["culvert"]
+
+    if culvert and culvert["selected"]:
+
+        selected = culvert["selected"]
+        to_feet = 1.0 if design["unitSystem"] == "US" else 1 / METERS_PER_FOOT
+        feet = lambda key: f"{selected[key] * to_feet:.2f}"
+        row.update(culvert=culvert["label"], hw_inlet_ft=feet("inletHw"), hw_outlet_ft=feet("outletHw"), hw_control_ft=feet("hw"), control_type=selected["control"], hw_over_d=f'{selected["hwOverD"]:.2f}', freeboard_ft=feet("freeboard"), outlet_velocity_fps=feet("velocity"), pass_fail="Pass" if culvert["passes"] else "Fail")
+
     path = directory / "results.csv"
 
     with path.open("w", encoding="utf-8", newline="") as output:
@@ -583,6 +716,11 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     outlet = [location["x"], location["y"]] if location else None
     crs_text = capture.get("crs") or watershed.get("crs") or "map CRS"
     area_text = f'A = {watershed["area"]:,.2f} {design["units"]["area"]}'
+    map_lines = [area_text, f'Q ({design["storm"]["returnPeriod"]:g}-yr) = {design["peak"]["QText"]}']
+
+    if design["culvert"] and design["culvert"]["selected"]: map_lines.append(f'Culvert: {design["culvert"]["label"]}')
+
+    area_text = "\n".join(map_lines)
     map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text)
     storm = design["storm"]
     idf_png = idf_chart(design["idf"], storm["duration"], storm["intensity"], storm["returnPeriod"], design["units"]["intensity"])
@@ -592,7 +730,7 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     story.extend(watershed_section(design, map_png, style))
     story.extend(land_cover_section(design, style))
     story.extend(peak_flow_section(design, idf_png, style))
-    story.extend(hydraulics_section(style))
+    story.extend(hydraulics_section(design, style))
     story.extend(warnings_section(design, style))
     story.extend(references_section(design, data_sources or [], style))
 
@@ -601,7 +739,7 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     pdf_path = directory / f"{stem}_culvert_report_{produced_at.strftime('%Y-%m-%d')}.pdf"
     temporary_pdf = pdf_path.with_suffix(".tmp")
     title = design["project"]["title"] or design["project"]["name"] or "Culvert report"
-    document = SimpleDocTemplate(str(temporary_pdf), pagesize=letter, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=0.8 * inch, bottomMargin=0.8 * inch, title=f"{title} – Culvert Report", author=design["project"]["preparedBy"] or "", creator=f'{design["tool"]["name"]} v{design["tool"]["version"]}')
+    document = SimpleDocTemplate(str(temporary_pdf), pagesize=letter, leftMargin=MARGIN - FRAME_PADDING, rightMargin=MARGIN - FRAME_PADDING, topMargin=0.8 * inch, bottomMargin=0.8 * inch, title=f"{title} – Culvert Report", author=design["project"]["preparedBy"] or "", creator=f'{design["tool"]["name"]} v{design["tool"]["version"]}')
     decorate = page_decorations(design, produced)
 
     try:

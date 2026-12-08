@@ -6,10 +6,16 @@
  * server; configure the element with `request`, `mapState` and `captureMap` ports.
  */
 import {makeDraggable} from "./draggable-window.js";
-import {convertValue, roundForInput, unitLabel} from "./culvert-units.js";
+import {polygonArea} from "./measurements.js";
+import {convertValue, measuredLength, roundForInput, unitLabel} from "./culvert-units.js";
 import {explainError} from "./culvert-messages.js";
 
-const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Report"];
+const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Culvert", "Report"];
+const PEAK_STEP = 5;
+const CULVERT_STEP = 6;
+const REPORT_STEP = 7;
+const CULVERT_FIELDS = ["length", "slope", "inletInvert", "roadElevation", "shoulderElevation", "barrels", "material", "inletEdge", "size", "tailwaterMethod", "tailwater", "channelWidth", "channelSideSlope", "channelSlope", "channelN"];
+const CULVERT_MATERIALS = [["RCP", "Round concrete pipe"], ["CMP", "Round corrugated metal pipe"], ["RCB", "Concrete box"]];
 const RAINFALL_UNITS = ["in/hr", "mm/hr", "in", "mm"];
 const DEFAULT_LAND_COVER = [["Lawns, heavy soil: average, 2-7%", 60], ["Pavement, asphalt", 40]];
 let instanceCount = 0;
@@ -127,7 +133,7 @@ export class CulvertPanel extends HTMLElement {
         this.innerHTML = `
 <dialog class="culvert-dialog" aria-labelledby="${this.idPrefix}-heading">
     <div class="culvert-heading">
-        <h2 id="${this.idPrefix}-heading">Culvert design · Rational Method</h2>
+        <h2 id="${this.idPrefix}-heading">Culvert design</h2>
         <button type="button" class="icon-button" data-action="close" aria-label="Close culvert design" title="Close (inputs are kept)"><svg class="icon"><use href="#icon-remove"/></svg></button>
     </div>
     <div class="culvert-body">
@@ -165,13 +171,13 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="2" hidden>
                 <h3>3 · Land cover and runoff coefficient</h3>
-                <p class="hint">Percent of the drainage area for each surface. Defaults are midpoints of the HEC-22 Table 3-1 ranges; edit C to suit the site.</p>
+                <p class="hint">Percent of the drainage area for each surface. Defaults are midpoints of the HEC-22 Table 3-1 ranges; edit C to suit the site. To trace a surface, outline it with <b>Measure → Area</b>, then press <b>Use traced</b> on its row.</p>
                 <table class="culvert-table"><thead><tr><th>Surface</th><th title="Runoff coefficient (0–1)">C</th><th>% of area</th><th></th></tr></thead><tbody data-role="land-cover"></tbody></table>
                 <div class="culvert-actions"><button type="button" data-action="add-land-cover">Add surface</button><span data-role="land-cover-total" class="culvert-readout"></span></div>
             </section>
             <section data-panel="3" hidden>
                 <h3>4 · Time of concentration (NRCS TR-55)</h3>
-                <p class="hint">List flow-path segments from the top of the watershed to the culvert. Sheet flow ≤ 100 ft (30 m), then shallow concentrated, then channel flow.</p>
+                <p class="hint">List flow-path segments from the top of the watershed to the culvert. Sheet flow ≤ 100 ft (30 m), then shallow concentrated, then channel flow. To trace a segment, use <b>Measure → Distance</b>, then press <b>Use traced</b> on its row.</p>
                 <table class="culvert-table"><thead><tr><th>Type</th><th>Length (<span data-unit="length"></span>)</th><th title="Rise over run, e.g. 0.02 for 2%">Slope</th><th>Details</th><th></th></tr></thead><tbody data-role="segments"></tbody></table>
                 <div class="culvert-actions"><button type="button" data-action="add-segment">Add segment</button></div>
                 <details>
@@ -205,7 +211,42 @@ export class CulvertPanel extends HTMLElement {
                 <div data-role="result" class="culvert-result" aria-live="polite"></div>
             </section>
             <section data-panel="6" hidden>
-                <h3>7 · Review and generate report</h3>
+                <h3>7 · Size the culvert (FHWA HDS-5)</h3>
+                <p class="hint">Enter the crossing. The tool tries standard sizes from smallest to largest and picks the first that passes.</p>
+                <div class="culvert-row">
+                    <label>Culvert length (<span data-unit="length"></span>) <input name="culvert-length" inputmode="decimal" data-quantity="length" title="Barrel length from inlet to outlet"></label>
+                    <label>Culvert slope (rise/run) <input name="culvert-slope" inputmode="decimal" placeholder="0.01 = 1%" title="Barrel slope as rise over run, e.g. 0.01 for 1%"></label>
+                </div>
+                <div class="culvert-row">
+                    <label>Inlet invert elevation (<span data-unit="length"></span>) <input name="culvert-inletInvert" inputmode="decimal" data-quantity="length" title="Elevation of the inside bottom of the culvert at its upstream end"></label>
+                    <label>Road low point elevation (<span data-unit="length"></span>) <input name="culvert-roadElevation" inputmode="decimal" data-quantity="length" title="Lowest road surface elevation over the culvert"></label>
+                    <label>Subgrade shoulder elevation (<span data-unit="length"></span>), optional <input name="culvert-shoulderElevation" inputmode="decimal" data-quantity="length" title="WisDOT keeps headwater below this point. Blank checks against the road low point."></label>
+                </div>
+                <label class="culvert-check"><input type="checkbox" name="culvert-surveyed"> Elevations are surveyed (leave unchecked if assumed)</label>
+                <div class="culvert-row">
+                    <label>Culvert type <select name="culvert-material"></select></label>
+                    <label>Inlet type <select name="culvert-inletEdge" title="FHWA HDS-5 Table A.1 inlet"></select></label>
+                </div>
+                <div class="culvert-row">
+                    <label>Number of barrels <select name="culvert-barrels" title="Identical culverts side by side that share the flow">${[1, 2, 3, 4, 5, 6].map((count) => `<option>${count}</option>`).join("")}</select></label>
+                    <label>Size <select name="culvert-size" title="Automatic picks the smallest size that passes; choose a size to check it"></select></label>
+                </div>
+                <div class="culvert-row">
+                    <label>Tailwater <select name="culvert-tailwaterMethod"><option value="depth">Enter depth</option><option value="channel">From downstream channel</option></select></label>
+                    <label data-tailwater="depth">Tailwater depth (<span data-unit="length"></span>) <input name="culvert-tailwater" inputmode="decimal" data-quantity="length" value="0" title="Water depth above the outlet invert; 0 for a free outlet"></label>
+                </div>
+                <div class="culvert-row" data-tailwater="channel" hidden>
+                    <label>Bottom width (<span data-unit="length"></span>) <input name="culvert-channelWidth" inputmode="decimal" data-quantity="length"></label>
+                    <label>Side slope (H:1V) <input name="culvert-channelSideSlope" inputmode="decimal" title="Horizontal run per 1 vertical, e.g. 3"></label>
+                    <label>Channel slope <input name="culvert-channelSlope" inputmode="decimal" title="Rise over run, e.g. 0.005"></label>
+                    <label>Manning's n <input name="culvert-channelN" inputmode="decimal"></label>
+                </div>
+                <div class="culvert-actions"><button type="button" class="culvert-primary" data-action="size-culvert">Size Culvert</button></div>
+                <p data-role="culvert-stale" class="culvert-stale" hidden>Inputs changed – needs recalculation.</p>
+                <div data-role="culvert-result" class="culvert-result" aria-live="polite"></div>
+            </section>
+            <section data-panel="7" hidden>
+                <h3>8 · Review and generate report</h3>
                 <label>Report title <input name="title" maxlength="120" placeholder="Same as project name"></label>
                 <div class="culvert-row">
                     <label>Prepared by <input name="preparedBy" maxlength="80"></label>
@@ -229,6 +270,7 @@ export class CulvertPanel extends HTMLElement {
 </dialog>`;
         this.dialog = this.query("dialog");
         this.field("date").value = today();
+        this.field("culvert-material").append(...CULVERT_MATERIALS.map(([key, label]) => option(key, label)));
         this.updateUnitLabels();
         this.showStep(0);
 
@@ -346,9 +388,96 @@ export class CulvertPanel extends HTMLElement {
 
         if (road && !previous) this.field("returnPeriod").value = road.returnPeriod;
 
+        this.options.culvertInlets = reference?.culvertInlets ?? [];
+        this.options.culvertSizes = reference?.culvertSizes ?? [];
+        this.updateCulvertChoices();
         const noRows = !this.query('[data-role="land-cover"] tr');
 
         if (noRows && coefficients.length) this.addDefaultLandCover();
+
+    }
+
+    /**
+     * List the inlet types and sizes that belong to the chosen culvert type.
+     */
+    updateCulvertChoices() {
+
+        const material = this.field("culvert-material").value;
+        const edge = this.field("culvert-inletEdge");
+        const size = this.field("culvert-size");
+        const previousEdge = edge.value;
+        const previousSize = size.value;
+        const inlets = this.options.culvertInlets.filter((entry) => entry.material === material);
+        const sizes = this.options.culvertSizes.filter((entry) => entry.material === material);
+        edge.replaceChildren(...inlets.map((entry) => option(entry.edge, entry.edge, entry.edge === previousEdge)));
+        size.replaceChildren(option("auto", "Automatic (smallest that passes)"));
+
+        for (const entry of sizes) {
+
+            const key = `${entry.span}x${entry.rise}`;
+            const metric = `${Math.round(entry.span * 25.4)}${material === "RCB" ? ` × ${Math.round(entry.rise * 25.4)}` : ""} mm`;
+            const customary = material === "RCB" ? `${entry.span / 12} × ${entry.rise / 12} ft` : `${entry.span} in`;
+            size.append(option(key, this.unitSystem === "US" ? customary : metric, key === previousSize));
+
+        }
+
+        this.updateTailwaterFields();
+
+    }
+
+    updateTailwaterFields() {
+
+        const method = this.field("culvert-tailwaterMethod").value;
+
+        for (const element of this.querySelectorAll("[data-tailwater]")) {
+
+            element.hidden = element.dataset.tailwater !== method;
+
+        }
+
+    }
+
+    collectCulvert() {
+
+        const culvert = {surveyed: this.field("culvert-surveyed").checked};
+
+        for (const name of CULVERT_FIELDS) {
+
+            const field = this.field(`culvert-${name}`);
+            const textChoice = ["material", "inletEdge", "size", "tailwaterMethod"].includes(name);
+            culvert[name] = textChoice ? field.value : numberOrNull(field);
+
+        }
+
+        return culvert;
+
+    }
+
+    loadCulvert(culvert = {}) {
+
+        const defaults = {barrels: 1, material: "RCP", size: "auto", tailwaterMethod: "depth", tailwater: 0};
+        this.field("culvert-material").value = culvert.material ?? defaults.material;
+        this.updateCulvertChoices();
+
+        for (const name of CULVERT_FIELDS) {
+
+            const field = this.field(`culvert-${name}`);
+            const value = culvert[name] ?? defaults[name];
+
+            if (value !== undefined) {
+
+                field.value = value;
+
+            } else if (field.tagName === "INPUT") {
+
+                field.value = "";
+
+            }
+
+        }
+
+        this.field("culvert-surveyed").checked = Boolean(culvert.surveyed);
+        this.updateTailwaterFields();
 
     }
 
@@ -503,7 +632,12 @@ export class CulvertPanel extends HTMLElement {
         remove.type = "button";
         remove.dataset.action = "remove-row";
         remove.textContent = "Remove";
-        removeCell.append(remove);
+        const trace = document.createElement("button");
+        trace.type = "button";
+        trace.dataset.action = "trace-surface";
+        trace.textContent = "Use traced";
+        trace.title = "Set this percent from the polygon outlined with Measure → Area";
+        removeCell.append(trace, " ", remove);
         row.dataset.source = source ?? (entry && Number(coefficient.value) === entry.typical ? entry.source : "Entered by user");
         row.append(surfaceCell, coefficientCell, percentCell, removeCell);
         this.query('[data-role="land-cover"]').append(row);
@@ -584,7 +718,7 @@ export class CulvertPanel extends HTMLElement {
     addSegment(segment = {type: "shallow"}) {
 
         const row = document.createElement("tr");
-        row.innerHTML = `<td><select name="segmentType" title="Sheet flow (shallow depth over planes), shallow concentrated flow, or open channel flow"><option value="sheet">Sheet</option><option value="shallow">Shallow concentrated</option><option value="channel">Channel</option></select></td><td><input name="segmentLength" class="culvert-number" inputmode="decimal" data-quantity="length" title="Segment length along the flow path"></td><td><input name="segmentSlope" class="culvert-number" inputmode="decimal" title="Average slope as rise/run, e.g. 0.02"></td><td data-role="details"></td><td><button type="button" data-action="remove-row">Remove</button></td>`;
+        row.innerHTML = `<td><select name="segmentType" title="Sheet flow (shallow depth over planes), shallow concentrated flow, or open channel flow"><option value="sheet">Sheet</option><option value="shallow">Shallow concentrated</option><option value="channel">Channel</option></select></td><td><input name="segmentLength" class="culvert-number" inputmode="decimal" data-quantity="length" title="Segment length along the flow path"></td><td><input name="segmentSlope" class="culvert-number" inputmode="decimal" title="Average slope as rise/run, e.g. 0.02"></td><td data-role="details"></td><td><button type="button" data-action="trace-segment" title="Set this length from the line drawn with Measure → Distance">Use traced</button> <button type="button" data-action="remove-row">Remove</button></td>`;
         row.querySelector('[name="segmentType"]').value = segment.type;
         row.querySelector('[name="segmentLength"]').value = segment.length ?? "";
         row.querySelector('[name="segmentSlope"]').value = segment.slope ?? "";
@@ -623,6 +757,7 @@ export class CulvertPanel extends HTMLElement {
         }
 
         this.unitSystem = system;
+        this.updateCulvertChoices();
         this.updateUnitLabels();
         this.showWatershed();
 
@@ -666,6 +801,47 @@ export class CulvertPanel extends HTMLElement {
         this.markChanged();
         this.showWatershed();
         this.message(`Captured a ${measurement.points.length}-vertex drainage area; it stays outlined on the map. You can press Esc to leave the Area tool.`);
+
+    }
+
+    traceSurface(row) {
+
+        const state = this.ports.mapState();
+        const measurement = state?.measurement;
+        const traced = measurement?.type === "area" && measurement.points.length >= 3;
+
+        if (!this.watershed.polygon) return this.message("Capture the drainage area in step 2 first.", "warning");
+
+        if (!traced) return this.message("Outline the surface with Measure → Area first, then press Use traced.", "warning");
+
+        if (state.crs !== this.watershed.crs) return this.message("The map coordinate system changed since the drainage area was captured. Switch it back and trace again.", "warning");
+
+        const percent = Math.abs(polygonArea(measurement.points)) / Math.abs(polygonArea(this.watershed.polygon)) * 100;
+
+        if (percent > 100) return this.message("That outline is larger than the drainage area. Trace only the surface inside it.", "warning");
+
+        row.querySelector('[name="percent"]').value = percent.toFixed(1);
+        this.updateLandCoverTotal();
+        this.markChanged();
+        this.message(`Traced surface covers ${percent.toFixed(1)}% of the drainage area.`);
+
+    }
+
+    traceSegment(row) {
+
+        const state = this.ports.mapState();
+        const measurement = state?.measurement;
+        const traced = measurement?.type === "distance" && measurement.points.length >= 2;
+
+        if (!traced) return this.message("Draw the flow path with Measure → Distance first, then press Use traced.", "warning");
+
+        const length = measuredLength(measurement.points, state.crsUnits, this.unitSystem);
+
+        if (length === null) return this.message("Choose a projected map CRS in metres or feet to trace lengths.", "warning");
+
+        row.querySelector('[name="segmentLength"]').value = length.toFixed(0);
+        this.markChanged();
+        this.message(`Traced segment length: ${length.toFixed(0)} ${unitLabel("length", this.unitSystem)}.`);
 
     }
 
@@ -729,6 +905,7 @@ export class CulvertPanel extends HTMLElement {
             outlet: this.outlet,
             watershed: {source: areaSource, polygon: this.watershed.polygon, crs: this.watershed.crs, area: numberOrNull(this.field("area"))},
             landCover: this.collectLandCover(),
+            culvert: this.collectCulvert(),
             flowPath: {segments: this.collectSegments(), overrideMinutes: numberOrNull(this.field("tcOverride")), overrideReason: value("tcReason")},
             storm: {
                 returnPeriod: Number(value("returnPeriod")),
@@ -799,6 +976,7 @@ export class CulvertPanel extends HTMLElement {
         this.field("p2Depth").value = storm.p2Depth ?? "";
         this.field("intensityOverride").value = storm.intensityOverride ?? "";
         this.field("intensityReason").value = storm.intensityOverrideReason ?? "";
+        this.loadCulvert(inputs.culvert);
         this.updateUnitLabels();
         this.updateLandCoverTotal();
         this.markChanged();
@@ -824,6 +1002,7 @@ export class CulvertPanel extends HTMLElement {
 
         this.stale = true;
         this.query('[data-role="stale"]').hidden = false;
+        this.query('[data-role="culvert-stale"]').hidden = false;
         this.updateStepStates();
 
     }
@@ -847,6 +1026,9 @@ export class CulvertPanel extends HTMLElement {
             "add-land-cover": () => { this.addLandCoverRow({key: this.options.runoffCoefficients[0]?.key, percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },
             "add-segment": () => { this.addSegment({type: "channel"}); this.markChanged(); },
             "remove-row": () => { event.target.closest("tr").remove(); this.updateLandCoverTotal(); this.markChanged(); },
+            "trace-surface": () => this.traceSurface(event.target.closest("tr")),
+            "trace-segment": () => this.traceSegment(event.target.closest("tr")),
+            "size-culvert": () => this.sizeCulvert(),
             calculate: () => this.calculate(),
             report: () => this.generateReport(),
             back: () => this.showStep(this.step - 1),
@@ -898,6 +1080,10 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
+        if (name === "culvert-material") this.updateCulvertChoices();
+
+        if (name === "culvert-tailwaterMethod") this.updateTailwaterFields();
+
         if (name === "segmentType") this.segmentDetails(target.closest("tr"), {type: target.value});
 
         if (name === "sheetSurface" && target.value) target.closest("tr").querySelector('[name="n"]').value = target.value;
@@ -935,7 +1121,7 @@ export class CulvertPanel extends HTMLElement {
         if (calculateShortcut) {
 
             event.preventDefault();
-            this.calculate();
+            if (this.step === CULVERT_STEP) this.sizeCulvert(); else this.calculate();
 
         }
 
@@ -956,7 +1142,7 @@ export class CulvertPanel extends HTMLElement {
         this.query('[data-action="back"]').disabled = step === 0;
         this.query('[data-action="next"]').disabled = step === STEPS.length - 1;
 
-        if (step === 6) this.renderReview();
+        if (step === REPORT_STEP) this.renderReview();
 
         this.updateStepStates();
 
@@ -970,9 +1156,9 @@ export class CulvertPanel extends HTMLElement {
 
             const index = Number(button.dataset.step);
             const current = index === this.step;
-            const complete = this.result && !this.stale ? index <= 5 : this.visited.has(index) && index < this.step;
-            const needsRecalculation = this.stale && index >= 5;
-            const warning = warned && index === 5 && !this.stale;
+            const complete = this.result && !this.stale ? index <= PEAK_STEP || (index === CULVERT_STEP && this.result.culvert?.passes === true) : this.visited.has(index) && index < this.step;
+            const needsRecalculation = this.stale && index >= PEAK_STEP;
+            const warning = warned && index === PEAK_STEP && !this.stale;
             const state = button.querySelector(".step-state");
             state.textContent = needsRecalculation ? "↻" : warning ? "⚠" : complete ? "✓" : "";
             button.title = needsRecalculation ? "Needs recalculation" : warning ? "Completed with warnings" : complete ? "Completed" : "";
@@ -994,6 +1180,7 @@ export class CulvertPanel extends HTMLElement {
             3: () => { this.query('[data-role="segments"]').replaceChildren(); this.addSegment({type: "sheet", length: 100, slope: 0.02, n: 0.24}); this.field("tcOverride").value = ""; this.field("tcReason").value = ""; },
             4: () => { const road = this.options.roadTypes.find((entry) => entry.key === this.field("roadType").value); this.field("returnPeriod").value = road?.returnPeriod ?? 25; this.field("returnPeriodReason").value = ""; this.field("p2Depth").value = ""; this.field("intensityOverride").value = ""; this.field("intensityReason").value = ""; },
         };
+        resets[CULVERT_STEP] = () => this.loadCulvert();
         const reset = resets[this.step];
 
         if (!reset || !this.options) return this.message("This step has nothing to reset.");
@@ -1046,16 +1233,123 @@ export class CulvertPanel extends HTMLElement {
 
     }
 
+    async sizeCulvert() {
+
+        const container = this.query('[data-role="culvert-result"]');
+        const result = await this.calculate();
+
+        if (!result) {
+
+            container.textContent = "The peak flow could not be calculated. See the message below.";
+
+            return;
+
+        }
+
+        const culvert = result.culvert;
+
+        if (!culvert) return this.message("Enter the culvert length, slope, inlet invert and road elevation.", "warning");
+
+        if (culvert.error) return this.message(culvert.error, "error");
+
+        this.message(culvert.selected ? `${culvert.label}: ${culvert.passes ? "PASS" : "FAIL"}` : "No listed size passes.", culvert.passes ? "" : "warning");
+
+    }
+
+    renderCulvert(container, result) {
+
+        const culvert = result.culvert;
+        container.replaceChildren();
+
+        if (!culvert) {
+
+            container.textContent = "Culvert not sized yet. Complete step 7.";
+
+            return;
+
+        }
+
+        const answer = document.createElement("p");
+
+        if (culvert.error) {
+
+            answer.className = "culvert-error-box";
+            answer.textContent = culvert.error;
+            container.append(answer);
+
+            return;
+
+        }
+
+        const units = result.units;
+        answer.className = "culvert-answer";
+        answer.textContent = culvert.selected ? `${culvert.automatic ? "Recommended" : "Selected"} culvert: ${culvert.label} – ${culvert.passes ? "PASS" : "FAIL"}` : "No listed size passes";
+        container.append(answer);
+        const table = document.createElement("table");
+        table.className = "culvert-table culvert-candidates";
+        const heading = table.createTHead().insertRow();
+
+        for (const label of ["Size", `Inlet HW (${units.length})`, `Outlet HW (${units.length})`, "Control", "HW/D", `HW elev. (${units.length})`, `Freeboard (${units.length})`, `Velocity (${units.velocity})`, "Result"]) {
+
+            const cell = document.createElement("th");
+            cell.textContent = label;
+            heading.append(cell);
+
+        }
+
+        const body = table.createTBody();
+
+        for (const row of culvert.candidates) {
+
+            const line = body.insertRow();
+            line.classList.toggle("is-selected", row.key === culvert.selected?.key);
+            const verdict = row.passes ? "Pass" : `Fail: ${row.reasons.join("; ")}`;
+
+            for (const value of [row.label, format(row.inletHw), format(row.outletHw), row.control, format(row.hwOverD), format(row.hwElevation), format(row.freeboard), format(row.velocity, 1), verdict]) {
+
+                line.insertCell().textContent = value;
+
+            }
+
+        }
+
+        container.append(table);
+
+        for (const check of culvert.checks) {
+
+            const note = document.createElement("p");
+            note.className = "culvert-readout";
+            note.textContent = check.Q === null ? `${check.returnPeriod}-year check storm: not evaluated.` : `${check.returnPeriod}-year check storm: ${format(check.Q, 1)} ${units.flow}, headwater elevation ${format(check.hwElevation)} ${units.length}, ${check.belowRoad ? "stays below the road" : "OVERTOPS the road"}.`;
+            container.append(note);
+
+        }
+
+        // The report review lists every warning once, under the peak flow.
+        const onCulvertStep = container.dataset.role === "culvert-result";
+
+        for (const warning of onCulvertStep ? culvert.warnings : []) {
+
+            const item = document.createElement("p");
+            item.className = "culvert-warning";
+            item.textContent = `⚠ ${warning}`;
+            container.append(item);
+
+        }
+
+    }
+
     setResult(result) {
 
         this.result = result;
         this.stale = false;
         this.query('[data-role="stale"]').hidden = true;
+        this.query('[data-role="culvert-stale"]').hidden = true;
         this.renderResult(this.query('[data-role="result"]'), result);
+        this.renderCulvert(this.query('[data-role="culvert-result"]'), result);
         this.showWatershed();
         this.updateStepStates();
 
-        if (this.step === 6) this.renderReview();
+        if (this.step === REPORT_STEP) this.renderReview();
 
     }
 
@@ -1138,7 +1432,11 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
-        this.renderResult(container, this.result);
+        const peak = document.createElement("div");
+        const culvert = document.createElement("div");
+        this.renderResult(peak, this.result);
+        this.renderCulvert(culvert, this.result);
+        container.replaceChildren(culvert, peak);
 
         if (this.stale) container.prepend(Object.assign(document.createElement("p"), {className: "culvert-stale", textContent: "Inputs changed since the last calculation; the report will use the current inputs."}));
 

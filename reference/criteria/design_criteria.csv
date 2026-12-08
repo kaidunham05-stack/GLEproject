@@ -1,4 +1,4 @@
 road_class,design_return_period_yr,check_return_period_yr,max_hw_over_d,min_freeboard_ft,max_outlet_velocity_fps,source
-Local road,25,100,PLACEHOLDER,PLACEHOLDER,15,PLACEHOLDER - default from the course culvert brief; confirm against WisDOT FDM Chapter 13 (Drainage)
-Collector,50,100,PLACEHOLDER,PLACEHOLDER,15,PLACEHOLDER - default from the course culvert brief; confirm against WisDOT FDM Chapter 13 (Drainage)
-Arterial,100,100,PLACEHOLDER,PLACEHOLDER,15,PLACEHOLDER - default from the course culvert brief; confirm against WisDOT FDM Chapter 13 (Drainage)
+Local road,25,100,1.5,0,15,"WisDOT FDM 13-10 Table 1.2 (2026), mainline cross culverts, low-volume STH/CTH column; check storm FDM 13-10-1.4.2; HW/D and freeboard FDM 13-15-5.5 (1997); 15 ft/s is the course brief's warning level (WisDOT sets no fixed limit)"
+Collector,50,100,1.5,0,15,"WisDOT FDM 13-10 Table 1.2 (2026), mainline cross culverts, urban streets column; check storm FDM 13-10-1.4.2; HW/D and freeboard FDM 13-15-5.5 (1997); 15 ft/s is the course brief's warning level (WisDOT sets no fixed limit)"
+Arterial,50,100,1.5,0,15,"WisDOT FDM 13-10 Table 1.2 (2026), mainline cross culverts, USH/STH over 7000 ADT column; check storm FDM 13-10-1.4.2; HW/D and freeboard FDM 13-15-5.5 (1997); 15 ft/s is the course brief's warning level (WisDOT sets no fixed limit)"

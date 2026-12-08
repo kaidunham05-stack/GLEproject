@@ -299,7 +299,8 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   implements TR-55 segments; `reference.py` loads the cited CSVs in `reference/`
   (C, Cf, design criteria; PLACEHOLDER rows reported, missing files or columns
   stop the calculation); `rational.py` computes composite C and Q with no built-in
-  coefficients; `geometry.py` computes planar polygon areas and
+  coefficients; `hydraulics.py` (HDS-5, in feet and ft³/s) and `sizing.py`
+  (criteria, size selection, check storms) size the culvert; `geometry.py` computes planar polygon areas and
   WGS84 coordinates; `design.py` combines them into one result dictionary used
   by both the interface and the report; `project.py` resolves the project
   folder, dataset status, saved inputs and safe output/rainfall paths;

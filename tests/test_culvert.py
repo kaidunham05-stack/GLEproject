@@ -4,16 +4,19 @@ Check Rational Method, Tc and IDF calculations against hand-computed examples.
 
 from math import exp, log
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
 
 from aerial_viewer.culvert.design import design_rational
 from aerial_viewer.culvert.geometry import polygon_area_m2
+from aerial_viewer.culvert.hydraulics import Barrel, analyze_culvert, channel_normal_depth
 from aerial_viewer.culvert.rainfall import UnitsRequired, parse_idf_text, read_idf_file
 from aerial_viewer.culvert.rational import composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
 from aerial_viewer.culvert.reference import load_reference_tables
+from aerial_viewer.culvert.sizing import size_culvert
 from aerial_viewer.culvert.time_of_concentration import channel_flow, shallow_concentrated_flow, sheet_flow, time_of_concentration
-from aerial_viewer.culvert.units import METERS_PER_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
+from aerial_viewer.culvert.units import DisplayUnits, METERS_PER_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -316,7 +319,16 @@ class WorkedExampleTests(unittest.TestCase):
             "flowPath": {"overrideMinutes": 10, "overrideReason": "Test"},
             "storm": {"returnPeriod": 25, "intensityOverride": 4, "intensityOverrideReason": "Test"},
         }
-        design = design_rational(inputs, reference=REFERENCE)
+        with TemporaryDirectory() as folder:
+
+            root = Path(folder) / "reference"
+            copytree(PROJECT_ROOT / "reference", root)
+            criteria = root / "criteria" / "design_criteria.csv"
+            criteria.write_text("road_class,design_return_period_yr,check_return_period_yr,max_hw_over_d,min_freeboard_ft,max_outlet_velocity_fps,source\nLocal road,25,100,PLACEHOLDER,PLACEHOLDER,15,Test\n", encoding="utf-8")
+            inputs["culvert"] = {"length": 60}
+            design = design_rational(inputs, reference=load_reference_tables(root))
+
+        self.assertIn("PLACEHOLDER", design["culvert"]["error"])
 
         self.assertTrue(any("PLACEHOLDER" in warning for warning in design["warnings"]))
         self.assertTrue(any("outside the cited range" in warning for warning in design["warnings"]))
@@ -382,6 +394,99 @@ class RainfallFileTests(unittest.TestCase):
         self.assertAlmostEqual(design["tc"]["P2"], 0.12, places=6)
         self.assertEqual(design["tc"]["P2Source"], "depth_in.csv (2-year, 24-hour)")
         self.assertTrue(any("miles from the NOAA rainfall point" in warning for warning in design["warnings"]))
+
+
+class CulvertHydraulicsTests(unittest.TestCase):
+    """
+    HDS-5 results against the WisDOT FDM 13-15-10.3 worked examples (190 ft³/s, 200 ft).
+
+    The manual reads nomographs, so its headwaters agree to about 0.2 ft.
+    """
+
+    def analyze(self, material, edge, diameter, n, slope, tailwater=0):
+
+        _, inlet = REFERENCE.inlet(material, edge)
+
+        return analyze_culvert(Barrel("circular", diameter, diameter, n), inlet, 190, 1, 200, slope, tailwater)
+
+    def test_inlet_control_examples(self):
+
+        concrete = self.analyze("RCP", "Groove end projecting", 5, 0.012, 0.02)
+        metal = self.analyze("CMP", "Projecting", 5.5, 0.024, 0.02)
+        self.assertEqual((concrete["control"], metal["control"]), ("Inlet", "Inlet"))
+        self.assertAlmostEqual(concrete["hw"], 6.5, delta=0.2)
+        self.assertAlmostEqual(metal["hw"], 6.9, delta=0.2)
+
+    def test_outlet_control_examples(self):
+
+        metal = self.analyze("CMP", "Projecting", 7, 0.024, 0.002, 3)
+        concrete = self.analyze("RCP", "Groove end projecting", 5, 0.012, 0.002, 3)
+        self.assertEqual((concrete["control"], metal["control"]), ("Outlet", "Outlet"))
+        self.assertAlmostEqual(metal["hw"], 6.3, delta=0.2)
+        self.assertAlmostEqual(metal["criticalDepth"], 3.6, delta=0.05)
+        self.assertAlmostEqual(metal["velocity"], 9.7, delta=0.2)
+        self.assertAlmostEqual(concrete["hw"], 6.8, delta=0.2)
+
+    def test_box_critical_and_channel_normal_depth(self):
+
+        # dc = (q²/g)^(1/3) = (10² / 32.2)^(1/3) = 1.459 ft
+        self.assertAlmostEqual(Barrel("box", 5, 4, 0.013).critical_depth(50), 1.459, places=3)
+        # Rectangular 10 ft channel, y = 2: Q = 1.486/0.03 × 20 × (20/14)^(2/3) × 0.005^0.5 = 88.85
+        self.assertAlmostEqual(channel_normal_depth(88.85, 10, 0, 0.005, 0.03), 2.0, places=2)
+
+
+class CulvertSizingTests(unittest.TestCase):
+    """
+    Automatic selection, barrels, limits and unit systems.
+    """
+
+    def setUp(self):
+
+        self.culvert = {"length": 60, "slope": 0.01, "inletInvert": 900, "roadElevation": 908, "material": "RCP", "inletEdge": "Groove end with headwall", "barrels": 1, "size": "auto"}
+
+    def size(self, flow=60, system="US", **changes):
+
+        culvert = {**self.culvert, **changes}
+
+        return size_culvert(culvert, flow * 0.028316846592, [(50, None), (100, flow * 1.3 * 0.028316846592)], DisplayUnits(system), REFERENCE.criteria("Local road"), REFERENCE)
+
+    def test_smallest_passing_size_is_selected(self):
+
+        result = self.size()
+        index = [row["key"] for row in result["candidates"]].index(result["selected"]["key"])
+        self.assertTrue(result["passes"])
+        self.assertTrue(index > 0)
+        self.assertFalse(any(row["passes"] for row in result["candidates"][:index]))
+        self.assertLessEqual(result["selected"]["hwOverD"], 1.5)
+
+    def test_barrels_boxes_and_chosen_sizes(self):
+
+        single = self.size()
+        double = self.size(barrels=2)
+        self.assertLess(double["selected"]["span"], single["selected"]["span"])
+        self.assertEqual(double["selected"]["flowPerBarrel"], single["selected"]["flowPerBarrel"] / 2)
+        box = self.size(material="RCB", inletEdge="Wingwalls flared 30 to 75 degrees")
+        self.assertTrue(box["passes"])
+        undersized = self.size(size="24x24")
+        self.assertFalse(undersized["passes"])
+        self.assertFalse(undersized["automatic"])
+
+    def test_low_road_and_bad_inputs(self):
+
+        self.assertIsNone(self.size(roadElevation=901.5)["selected"])
+
+        for changes in ({"slope": 1}, {"length": ""}, {"roadElevation": 899}, {"barrels": 1.5}, {"inletEdge": "Projecting"}, {"inletInvert": "nan"}):
+
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+
+                self.size(**changes)
+
+    def test_metric_inputs_give_the_same_culvert(self):
+
+        customary = self.size()
+        metric = self.size(system="SI", length=60 * METERS_PER_FOOT, inletInvert=900 * METERS_PER_FOOT, roadElevation=908 * METERS_PER_FOOT)
+        self.assertEqual(metric["selected"]["key"], customary["selected"]["key"])
+        self.assertAlmostEqual(metric["selected"]["hw"], customary["selected"]["hw"] * METERS_PER_FOOT)
 
 
 class CulvertApiTests(unittest.TestCase):

@@ -49,12 +49,29 @@ export function roundForInput(value) {
 
 }
 
+const CRS_UNITS_TO_METERS = {metre: 1, meter: 1, foot: METERS_PER_FOOT, "US survey foot": 1200 / 3937};
+
+/**
+ * Length of a traced line, from map CRS units to the display length unit.
+ */
+export function measuredLength(points, crsUnits, system) {
+
+    const toMeters = CRS_UNITS_TO_METERS[crsUnits];
+
+    if (toMeters === undefined) return null;
+
+    const length = points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point[0] - points[index][0], point[1] - points[index][1]), 0);
+
+    return length * toMeters * QUANTITIES.length[system][1];
+
+}
+
 /**
  * Convert a planar area measured in map CRS units² to the display area unit.
  */
 export function measuredArea(areaInMapUnits, crsUnits, system) {
 
-    const toMeters = {metre: 1, meter: 1, foot: METERS_PER_FOOT, "US survey foot": 1200 / 3937}[crsUnits];
+    const toMeters = CRS_UNITS_TO_METERS[crsUnits];
 
     if (toMeters === undefined) return null;
 

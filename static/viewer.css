@@ -88,6 +88,11 @@ h2 { font-size: 0.92rem; font-weight: 650; }
 #import-workspace { width: auto; }
 #new-document-folder { overflow-wrap: anywhere; }
 
+/* Fixed rows keep the map full height when a browser extension adds elements to the page. */
+body > header { grid-row: 1; }
+
+body > main { grid-row: 2; }
+
 .workspace {
     display: block;
     min-height: 0;
@@ -439,7 +444,7 @@ feature-editor [data-role="features-table"] tr.is-dirty { background: #fff8db; }
 
 .document-actions #export-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
 .document-actions #export-button:hover:not(:disabled), .document-actions:has(#export-menu:popover-open) #export-button { background: #e1eff6; }
-#export-menu { position: fixed; inset: 35px auto auto min(287px, max(10px, calc(100vw - 275px))); margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#export-menu { position: fixed; inset: 35px auto auto min(357px, max(10px, calc(100vw - 275px))); margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
 #export-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #export-menu button:hover:not(:disabled) { background: #e1eff6; }
 #export-menu .hint { margin: 8px 12px; }
@@ -450,6 +455,14 @@ feature-editor [data-role="features-table"] tr.is-dirty { background: #fff8db; }
 #edit-menu { position: fixed; inset: 35px auto auto 58px; margin: 0; padding: 5px; min-width: 200px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
 #edit-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #edit-menu button:hover:not(:disabled) { background: #e1eff6; }
+
+/* Culvert menu, matching the Measure and Export menus. */
+.document-actions #culvert-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
+.document-actions #culvert-button:hover:not(:disabled), .document-actions:has(#culvert-menu:popover-open) #culvert-button { background: #e1eff6; }
+#culvert-menu { position: fixed; inset: 35px auto auto 287px; margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#culvert-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
+#culvert-menu button:hover { background: #e1eff6; }
+#culvert-menu .hint { margin: 8px 12px; }
 
 /* Culvert design workflow (non-modal so the map stays usable for Measure → Area). */
 culvert-panel dialog.culvert-dialog { position: fixed; inset: 46px 12px auto auto; margin: 0; z-index: 40; width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 58px); padding: 0; display: none; overflow: hidden; }
@@ -483,7 +496,7 @@ culvert-panel dialog.culvert-dialog[open] { display: flex; flex-direction: colum
 .culvert-table th { background: #f2f6f8; font-weight: 600; }
 .culvert-table select, .culvert-table input { max-width: 100%; padding: 3px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font-size: 0.82rem; }
 .culvert-table input.culvert-number { width: 6.5em; }
-.culvert-table td[data-role="details"] { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.culvert-table td[data-role="details"] > select { display: block; width: 170px; margin: 2px 0; }
 .culvert-content label.culvert-compact { display: inline-flex; gap: 4px; align-items: center; margin: 0; }
 .culvert-content button, .culvert-footer button, .culvert-link { padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: #f4f8fa; text-decoration: none; color: inherit; font-size: 0.86rem; }
 .culvert-content button:hover:not(:disabled), .culvert-footer button:hover:not(:disabled), .culvert-link:hover { background: #dceff7; }
@@ -498,6 +511,8 @@ culvert-panel dialog.culvert-dialog[open] { display: flex; flex-direction: colum
 .culvert-summary td:nth-child(2) { font-family: var(--mono); white-space: nowrap; }
 .culvert-summary td:nth-child(3) { color: var(--muted); }
 .culvert-equation { margin: 8px 0 2px; padding: 6px 10px; white-space: pre-line; font-family: var(--mono); font-size: 0.82rem; background: #f6f9fb; border-left: 3px solid var(--accent); }
+.culvert-candidates .is-selected td { background: #dceff7; font-weight: 600; }
+.culvert-row[hidden], .culvert-row > label[hidden] { display: none; }
 .culvert-answer { margin: 6px 0; font-size: 1.05rem; font-weight: 700; }
 .culvert-warning { margin: 4px 0; padding: 5px 8px; font-size: 0.82rem; background: #fff6d6; border: 1px solid #e3c35c; border-radius: 4px; color: #5c4300; }
 .culvert-error-box { margin: 4px 0; padding: 6px 8px; font-size: 0.84rem; background: #fde8e4; border: 1px solid #d98a7a; border-radius: 4px; color: #7a2412; }

@@ -257,3 +257,89 @@ def idf_chart(idf, design_duration, design_intensity, design_period, intensity_u
     axes.set_title(title, fontsize=9)
 
     return figure_png(figure)
+
+
+def rating_curve(culvert, design_flow, units):
+    """
+    Headwater elevation against total flow, with the road and design point marked.
+    """
+
+    figure, axes = pyplot.subplots(figsize=(6.5, 3.8))
+    flows = [point["Q"] for point in culvert["curve"]]
+    inlet = [point["inlet"] for point in culvert["curve"]]
+    outlet = [point["outlet"] for point in culvert["curve"]]
+    axes.plot(flows, inlet, color="black", linewidth=1.2, linestyle="--", label="Inlet control")
+    axes.plot(flows, outlet, color="black", linewidth=1.2, linestyle=":", label="Outlet control")
+    axes.plot(flows, [max(pair) for pair in zip(inlet, outlet)], color="black", linewidth=2.2, alpha=0.45, label="Controlling headwater")
+    axes.axhline(culvert["roadElevation"], color="black", linewidth=1.0, linestyle="-.", label="Road low point")
+
+    if culvert["shoulderElevation"] is not None: axes.axhline(culvert["shoulderElevation"], color="black", linewidth=0.8, linestyle=(0, (8, 3)), label="Subgrade shoulder")
+
+    axes.plot([design_flow], [culvert["selected"]["hwElevation"]], marker="*", markersize=14, markerfacecolor="white", markeredgecolor="black", linestyle="none", zorder=5, label="Design storm")
+    known_checks = [check for check in culvert["checks"] if check["Q"] is not None]
+
+    for marker, check in zip(MARKERS, known_checks):
+
+        axes.plot([check["Q"]], [check["hwElevation"]], marker=marker, markersize=6, markerfacecolor="white", markeredgecolor="black", linestyle="none", zorder=5, label=f'{check["returnPeriod"]:g}-yr check storm')
+
+    axes.set_xlim(left=0)
+    axes.set_xlabel(f'Total flow ({units["flow"]})', fontsize=8)
+    axes.set_ylabel(f'Headwater elevation ({units["length"]})', fontsize=8)
+    axes.ticklabel_format(useOffset=False, style="plain")
+    axes.grid(True, linewidth=0.3, color="#999999")
+    axes.tick_params(labelsize=7)
+    axes.legend(fontsize=7, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.16), framealpha=0.95, edgecolor="black")
+    axes.set_title(f'Rating curve – {culvert["label"]}', fontsize=9)
+
+    return figure_png(figure)
+
+
+def culvert_profile(culvert, units):
+    """
+    Side view of the barrel, road and design headwater (vertical scale exaggerated).
+    """
+
+    figure, axes = pyplot.subplots(figsize=(6.5, 3.2))
+    selected = culvert["selected"]
+    length = culvert["length"]
+    rise = selected["rise"]
+    inlet = culvert["inletInvert"]
+    outlet = culvert["outletInvert"]
+    road = culvert["roadElevation"]
+    headwater = selected["hwElevation"]
+    tailwater = outlet + culvert["tailwater"]
+    margin = length * 0.35
+
+    def label(x, y, text, offset, **alignment):
+
+        axes.annotate(text, (x, y), xytext=(0, offset), textcoords="offset points", fontsize=7, **alignment)
+
+    embankment = [(0, inlet), (0, inlet + rise), (length * 0.3, road), (length * 0.7, road), (length, outlet + rise), (length, outlet)]
+    axes.add_patch(Polygon(embankment, closed=True, facecolor="#e6e6e6", edgecolor="black", linewidth=1.0, zorder=1))
+    axes.add_patch(Polygon([(0, inlet), (0, inlet + rise), (length, outlet + rise), (length, outlet)], closed=True, facecolor="white", edgecolor="black", linewidth=1.6, zorder=2))
+    axes.plot([-margin, 0], [inlet, inlet], color="black", linewidth=1.2)
+    axes.plot([length, length + margin], [outlet, outlet], color="black", linewidth=1.2)
+    axes.plot([-margin, 0], [headwater, headwater], color="black", linewidth=1.4, linestyle="--")
+    label(-margin * 0.97, headwater, f"Headwater {headwater:,.2f}", 4, va="bottom")
+    label(-margin * 0.97, inlet, f"Inlet invert {inlet:,.2f}", -4, va="top")
+    label(length + margin * 0.97, outlet, f"Outlet invert {outlet:,.2f}", -4, va="top", ha="right")
+    label(length / 2, road, f"Road low point {road:,.2f}", 4, va="bottom", ha="center")
+    axes.text(length / 2, (inlet + outlet + rise) / 2, f'{culvert["label"]}, {length:,.0f} {units["length"]} at {culvert["slope"] * 100:.2f}%', fontsize=7, va="center", ha="center", zorder=3)
+
+    if culvert["tailwater"] > 0:
+
+        axes.plot([length, length + margin], [tailwater, tailwater], color="black", linewidth=1.4, linestyle=":")
+        label(length + margin * 0.97, tailwater, f"Tailwater {tailwater:,.2f}", 4, va="bottom", ha="right")
+
+    lowest = min(inlet, outlet)
+    highest = max(road, headwater, tailwater)
+    padding = (highest - lowest) * 0.18
+    axes.set_xlim(-margin, length + margin)
+    axes.set_ylim(lowest - padding, highest + padding)
+    axes.ticklabel_format(useOffset=False, style="plain")
+    axes.tick_params(labelsize=7)
+    axes.set_xlabel(f'Distance from inlet ({units["length"]})', fontsize=8)
+    axes.set_ylabel(f'Elevation ({units["length"]})', fontsize=8)
+    axes.set_title("Culvert profile (not to scale)", fontsize=9)
+
+    return figure_png(figure)

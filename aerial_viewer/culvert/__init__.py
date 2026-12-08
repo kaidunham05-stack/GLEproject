@@ -6,4 +6,4 @@ code, so each equation can be tested without launching the interface.
 """
 
 TOOL_NAME = "Aerial Image Viewer – Culvert Sizing (Rational Method)"
-TOOL_VERSION = "0.2.0"
+TOOL_VERSION = "0.3.0"

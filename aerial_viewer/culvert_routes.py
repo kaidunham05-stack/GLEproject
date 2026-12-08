@@ -96,22 +96,17 @@ def data_sources(app, folder, inputs):
 
         path = rainfall_path(folder, name)
         modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date().isoformat()
-        sources.append({"dataset": label, "source": f"{display_path(path, app.config['CULVERT_APPLICATION_ROOT'])} ({storm.get(units_key) or 'units from file'})", "date": f"File modified {modified}"})
+        is_sample = "synthetic" in name.lower()
+        sources.append({"dataset": "Rainfall (synthetic sample, not NOAA)" if is_sample else label, "source": f"{display_path(path, app.config['CULVERT_APPLICATION_ROOT'])} ({storm.get(units_key) or 'units from file'})", "date": f"File modified {modified}"})
 
     if manual: sources.append({"dataset": "Rainfall intensity", "source": f'Entered by user: {storm.get("intensityOverrideReason", "")}', "date": None})
 
     sources.append({"dataset": "Drainage area", "source": "Measured on the aerial imagery in the map CRS" if ((inputs or {}).get("watershed") or {}).get("source") == "measured" else "Entered by user", "date": None})
-    sources.append({"dataset": "Land cover", "source": "Area fractions entered by user; runoff coefficients from the reference table or user", "date": None})
+    sources.append({"dataset": "Land cover", "source": "Area fractions typed or traced by user; runoff coefficients from the reference table or user", "date": None})
     reference_root = reference_folder(folder, app.config["CULVERT_APPLICATION_ROOT"])
 
-    for relative in ("reference/hydrology/runoff_coefficients.csv", "reference/criteria/frequency_factors.csv", "reference/criteria/design_criteria.csv"):
-
-        path = reference_root.parent / relative
-
-        if path.is_file():
-
-            modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date().isoformat()
-            sources.append({"dataset": "Reference table", "source": display_path(path, app.config["CULVERT_APPLICATION_ROOT"]), "date": f"File modified {modified}"})
+    tables = sorted(path.relative_to(reference_root).as_posix() for path in reference_root.glob("*/*.csv"))
+    sources.append({"dataset": "Reference tables", "source": f'In reference/: {", ".join(tables)}', "date": None})
 
     return sources
 
@@ -213,6 +208,9 @@ def register_culvert_routes(app, application_root):
         payload = json_payload()
         capture = decode_map_capture(payload.get("map"))
         folder, inputs, design = calculate(payload)
+        culvert_error = (design["culvert"] or {}).get("error")
+
+        if culvert_error: raise ValueError(culvert_error)
 
         try:
 
