@@ -90,7 +90,8 @@ const viewer = new ImageMap(elements.map, {
     showFeatureSelection: () => !elements["image-panel"].hidden && !elements["image-panel-content"].hidden,
 });
 
-const tools = new DrawingTools({viewer, elements, mapInfo: () => mapInfo, groupId: () => activeGroupId, features: () => featureController, available: () => !busy && libraryReady && Boolean(mapInfo) && groups.length > 0, showPoint, units: UNITS, onPolygon: handleDrawnPolygon});
+const tools = new DrawingTools({viewer, elements, mapInfo: () => mapInfo, groupId: () => activeGroupId, features: () => featureController, available: () => !busy && libraryReady && Boolean(mapInfo) && groups.length > 0, showPoint, units: UNITS, onPolygon: handleDrawnPolygon, onModeEnd: (mode) => { if (mode === "culvert") restoreWindows(); }});
+let minimizedWindows = null;
 
 function fitViewport() {
 
@@ -179,6 +180,46 @@ function handleMapPoint(point) {
     if (pickingLandCover) return landCover.pickAt(point);
 
     tools.handlePoint(point);
+
+}
+
+/**
+ * Hide the floating windows so the whole map is free for placing the culvert.
+ */
+function minimizeWindows() {
+
+    if (minimizedWindows) return;
+
+    const culvert = elements["culvert-panel"];
+    const landCover = elements["land-cover-panel"];
+    minimizedWindows = {culvert: culvert.isOpen, landCover: landCover.isOpen, layers: !elements["layer-panel"].hidden};
+    culvert.minimize();
+    landCover.minimize();
+
+    if (minimizedWindows.layers) setLayerPanelOpen(false);
+
+}
+
+function restoreWindows() {
+
+    if (!minimizedWindows) return;
+
+    const saved = minimizedWindows;
+    minimizedWindows = null;
+
+    if (saved.layers) setLayerPanelOpen(true);
+
+    if (saved.landCover) elements["land-cover-panel"].open();
+
+    if (saved.culvert) elements["culvert-panel"].open();
+
+}
+
+function startCulvertPlacement() {
+
+    if (tools.mode !== "culvert") tools.activate("culvert");
+
+    if (tools.mode === "culvert") minimizeWindows();
 
 }
 
@@ -1497,7 +1538,9 @@ elements["open-land-cover"].addEventListener("click", () => {
 
 });
 elements["culvert-panel"].addEventListener("open-land-cover", () => elements["land-cover-panel"].open());
-elements["culvert-panel"].addEventListener("place-culvert", () => tools.activate("culvert"));
+elements["culvert-panel"].addEventListener("place-culvert", startCulvertPlacement);
+// DrawingTools starts the tool from the menu item; the windows are hidden as well.
+elements["place-culvert"].addEventListener("click", () => { if (tools.mode === "culvert") minimizeWindows(); });
 elements["open-culvert-design"].addEventListener("click", () => {
 
     elements["culvert-menu"].hidePopover();

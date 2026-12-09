@@ -12,9 +12,9 @@ const METERS_PER_UNIT = {"metre": 1, "meter": 1, "foot": 0.3048, "US survey foot
 
 export class DrawingTools {
 
-    constructor({viewer, elements, mapInfo, groupId, features, available, showPoint, units, onPolygon = () => {}}) {
+    constructor({viewer, elements, mapInfo, groupId, features, available, showPoint, units, onPolygon = () => {}, onModeEnd = () => {}}) {
 
-        Object.assign(this, {viewer, elements, mapInfo, groupId, features, available, showPoint, units, onPolygon});
+        Object.assign(this, {viewer, elements, mapInfo, groupId, features, available, showPoint, units, onPolygon, onModeEnd});
         this.mode = "none";
         this.epoch = 0;
         this.saving = false;
@@ -61,6 +61,7 @@ export class DrawingTools {
 
     deactivate() {
 
+        const endedMode = this.mode;
         this.epoch++;
         this.mode = "none";
         this.measurement = null;
@@ -77,6 +78,8 @@ export class DrawingTools {
 
         this.showPoint(null);
         this.viewer.redraw();
+
+        if (endedMode !== "none") this.onModeEnd(endedMode);
 
     }
 
@@ -105,7 +108,7 @@ export class DrawingTools {
 
         if (id) this.elements[id]?.setAttribute("aria-checked", "true");
 
-        const instructions = {point: "Add Point · Click to add points to the selected layer", polyline: "Add Polyline · Click vertices · Enter saves the polyline · Esc cancels the draft", distance: "Distance · Click successive points for cumulative distance", area: "Area · Click polygon vertices; the outline closes automatically. Click the first vertex to finish", radius: "Radius · Click three points on the circle", trace: "Trace drainage area · Click around the area that drains to the culvert · Click the first vertex or press Enter to close", culvert: "Place culvert · Click the inlet (upstream end), then the outlet across the road", paint: `Land cover · Outline ${label || "the land cover"} · Click the first vertex or press Enter to close`};
+        const instructions = {point: "Add Point · Click to add points to the selected layer", polyline: "Add Polyline · Click vertices · Enter saves the polyline · Esc cancels the draft", distance: "Distance · Click successive points for cumulative distance", area: "Area · Click polygon vertices; the outline closes automatically. Click the first vertex to finish", radius: "Radius · Click three points on the circle", trace: "Trace drainage area · Click around the area that drains to the culvert · Click the first vertex or press Enter to close", culvert: "Place culvert · Click the inlet (upstream end), then the outlet across the road · Other windows come back when you finish", paint: `Land cover · Outline ${label || "the land cover"} · Click the first vertex or press Enter to close`};
         this.status(`${instructions[type]} · Esc to stop`);
         this.elements.map.focus();
 

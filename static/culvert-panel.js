@@ -219,38 +219,52 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="6" hidden>
                 <h3>7 · Size the culvert (FHWA HDS-5)</h3>
-                <p class="hint">Enter the crossing. The tool tries standard sizes from smallest to largest and picks the first that passes. <b>Place culvert on map</b> (Drainage → Place culvert, Alt+Shift+V): click the inlet, then the outlet, across the road. Length, slope, inlet invert and road elevation then fill in from the county LiDAR, downloaded for the site when needed.</p>
-                <div class="culvert-actions"><button type="button" data-action="place-culvert">Place culvert on map</button><button type="button" data-action="fill-elevations" title="Fill length, slope, inlet invert and road elevation again from the LiDAR along the placed culvert">Fill elevations from LiDAR</button></div>
-                <div data-role="elevation-readout" class="culvert-readout" hidden></div>
-                <div class="culvert-row">
-                    <label>Culvert length (<span data-unit="length"></span>) <input name="culvert-length" inputmode="decimal" data-quantity="length" title="Barrel length from inlet to outlet"></label>
-                    <label>Culvert slope (rise/run) <input name="culvert-slope" inputmode="decimal" placeholder="0.01 = 1%" title="Barrel slope as rise over run, e.g. 0.01 for 1%"></label>
-                </div>
-                <div class="culvert-row">
-                    <label>Inlet invert elevation (<span data-unit="length"></span>) <input name="culvert-inletInvert" inputmode="decimal" data-quantity="length" title="Elevation of the inside bottom of the culvert at its upstream end"></label>
-                    <label>Road low point elevation (<span data-unit="length"></span>) <input name="culvert-roadElevation" inputmode="decimal" data-quantity="length" title="Lowest road surface elevation over the culvert"></label>
-                    <label>Subgrade shoulder elevation (<span data-unit="length"></span>), optional <input name="culvert-shoulderElevation" inputmode="decimal" data-quantity="length" title="WisDOT keeps headwater below this point. Blank checks against the road low point."></label>
-                </div>
-                <label class="culvert-check"><input type="checkbox" name="culvert-surveyed"> Elevations are surveyed (leave unchecked if assumed)</label>
-                <div class="culvert-row">
-                    <label>Culvert type <select name="culvert-material"></select></label>
-                    <label>Inlet type <select name="culvert-inletEdge" title="FHWA HDS-5 Table A.1 inlet"></select></label>
-                </div>
-                <div class="culvert-row">
-                    <label>Number of barrels <select name="culvert-barrels" title="Identical culverts side by side that share the flow">${[1, 2, 3, 4, 5, 6].map((count) => `<option>${count}</option>`).join("")}</select></label>
-                    <label>Size <select name="culvert-size" title="Automatic picks the smallest size that passes; choose a size to check it"></select></label>
-                </div>
-                <div class="culvert-row">
-                    <label>Tailwater <select name="culvert-tailwaterMethod"><option value="depth">Enter depth</option><option value="channel">From downstream channel</option></select></label>
-                    <label data-tailwater="depth">Tailwater depth (<span data-unit="length"></span>) <input name="culvert-tailwater" inputmode="decimal" data-quantity="length" value="0" title="Water depth above the outlet invert; 0 for a free outlet"></label>
-                </div>
-                <div class="culvert-row" data-tailwater="channel" hidden>
-                    <label>Bottom width (<span data-unit="length"></span>) <input name="culvert-channelWidth" inputmode="decimal" data-quantity="length"></label>
-                    <label>Side slope (H:1V) <input name="culvert-channelSideSlope" inputmode="decimal" title="Horizontal run per 1 vertical, e.g. 3"></label>
-                    <label>Channel slope <input name="culvert-channelSlope" inputmode="decimal" title="Rise over run, e.g. 0.005"></label>
-                    <label>Manning's n <input name="culvert-channelN" inputmode="decimal"></label>
-                </div>
-                <div class="culvert-actions"><button type="button" class="culvert-primary" data-action="size-culvert">Size Culvert</button></div>
+                <fieldset class="culvert-group">
+                    <legend>Crossing and elevations</legend>
+                    <div class="culvert-actions">
+                        <button type="button" class="culvert-primary" data-action="place-culvert" title="Drainage → Place culvert (Alt+Shift+V). Other windows are hidden while you click and come back afterwards.">Place culvert on map</button>
+                        <span class="hint">Click the inlet (upstream end), then the outlet across the road. The elevations below fill in from Dane County LiDAR.</span>
+                    </div>
+                    <div data-role="elevation-readout" class="culvert-readout" hidden></div>
+                    <div class="culvert-row">
+                        <label>Inlet invert elevation (<span data-unit="length"></span>) <input name="culvert-inletInvert" inputmode="decimal" data-quantity="length" title="Elevation of the inside bottom of the culvert at its upstream end. Filled from LiDAR ground at the inlet."></label>
+                        <label>Road low point elevation (<span data-unit="length"></span>) <input name="culvert-roadElevation" inputmode="decimal" data-quantity="length" title="Lowest road surface elevation over the culvert. Filled from the highest LiDAR ground between the culvert ends."></label>
+                    </div>
+                    <div class="culvert-row">
+                        <label>Culvert length (<span data-unit="length"></span>) <input name="culvert-length" inputmode="decimal" data-quantity="length" title="Barrel length from inlet to outlet"></label>
+                        <label>Culvert slope (rise/run) <input name="culvert-slope" inputmode="decimal" placeholder="0.01 = 1%" title="Barrel slope as rise over run, e.g. 0.01 for 1%"></label>
+                        <label>Subgrade shoulder elevation (<span data-unit="length"></span>), optional <input name="culvert-shoulderElevation" inputmode="decimal" data-quantity="length" title="WisDOT keeps headwater below this point. Blank checks against the road low point."></label>
+                    </div>
+                    <div class="culvert-actions">
+                        <label class="culvert-check"><input type="checkbox" name="culvert-surveyed"> Elevations are surveyed (leave unchecked if from LiDAR or assumed)</label>
+                        <button type="button" data-action="fill-elevations" title="Fill the elevations again from the LiDAR along the placed culvert">Refill from LiDAR</button>
+                    </div>
+                </fieldset>
+                <fieldset class="culvert-group">
+                    <legend>Pipe</legend>
+                    <div class="culvert-row">
+                        <label>Culvert type <select name="culvert-material"></select></label>
+                        <label>Inlet type <select name="culvert-inletEdge" title="FHWA HDS-5 Table A.1 inlet"></select></label>
+                    </div>
+                    <div class="culvert-row">
+                        <label>Number of barrels <select name="culvert-barrels" title="Identical culverts side by side that share the flow">${[1, 2, 3, 4, 5, 6].map((count) => `<option>${count}</option>`).join("")}</select></label>
+                        <label>Size <select name="culvert-size" title="Automatic picks the smallest size that passes; choose a size to check it"></select></label>
+                    </div>
+                </fieldset>
+                <fieldset class="culvert-group">
+                    <legend>Tailwater</legend>
+                    <div class="culvert-row">
+                        <label>Tailwater <select name="culvert-tailwaterMethod"><option value="depth">Enter depth</option><option value="channel">From downstream channel</option></select></label>
+                        <label data-tailwater="depth">Tailwater depth (<span data-unit="length"></span>) <input name="culvert-tailwater" inputmode="decimal" data-quantity="length" value="0" title="Water depth above the outlet invert; 0 for a free outlet"></label>
+                    </div>
+                    <div class="culvert-row" data-tailwater="channel" hidden>
+                        <label>Bottom width (<span data-unit="length"></span>) <input name="culvert-channelWidth" inputmode="decimal" data-quantity="length"></label>
+                        <label>Side slope (H:1V) <input name="culvert-channelSideSlope" inputmode="decimal" title="Horizontal run per 1 vertical, e.g. 3"></label>
+                        <label>Channel slope <input name="culvert-channelSlope" inputmode="decimal" title="Rise over run, e.g. 0.005"></label>
+                        <label>Manning's n <input name="culvert-channelN" inputmode="decimal"></label>
+                    </div>
+                </fieldset>
+                <div class="culvert-actions"><button type="button" class="culvert-primary" data-action="size-culvert">Size Culvert</button><span class="hint">Tries standard sizes from smallest to largest and picks the first that passes.</span></div>
                 <p data-role="culvert-stale" class="culvert-stale" hidden>Inputs changed – needs recalculation.</p>
                 <div data-role="culvert-result" class="culvert-result" aria-live="polite"></div>
             </section>
@@ -300,6 +314,21 @@ export class CulvertPanel extends HTMLElement {
     close() {
 
         this.dialog.close();
+
+    }
+
+    get isOpen() {
+
+        return Boolean(this.dialog?.open);
+
+    }
+
+    /**
+     * Hide the window while the culvert is placed on the map; inputs stay as they are.
+     */
+    minimize() {
+
+        if (this.dialog.open) this.dialog.close();
 
     }
 
@@ -981,6 +1010,17 @@ export class CulvertPanel extends HTMLElement {
             this.field("culvert-roadElevation").value = Number(result.roadElevation.toFixed(2));
             this.field("culvert-surveyed").checked = false;
             this.elevationSource = result.source;
+
+            for (const name of ["culvert-inletInvert", "culvert-roadElevation", "culvert-length", "culvert-slope"]) {
+
+                const field = this.field(name);
+                field.classList.remove("culvert-filled");
+                void field.offsetWidth;
+                field.classList.add("culvert-filled");
+
+            }
+
+            this.field("culvert-inletInvert").scrollIntoView({block: "nearest"});
             const units = result.units;
             const crest = result.crestStation === null ? "" : ` at ${format(result.crestStation, 0)} ${units} from the inlet`;
             readout.replaceChildren();

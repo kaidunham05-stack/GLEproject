@@ -140,6 +140,18 @@ export class LandCoverPanel extends HTMLElement {
 
     }
 
+    get isOpen() {
+
+        return Boolean(this.dialog?.open);
+
+    }
+
+    minimize() {
+
+        if (this.dialog.open) this.close();
+
+    }
+
     message(text, kind = "") {
 
         const element = this.query('[data-role="message"]');

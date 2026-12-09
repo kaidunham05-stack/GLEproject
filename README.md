@@ -446,8 +446,10 @@ impervious cover are separated.
 
 ### Elevation (LiDAR)
 
-**Drainage → Place culvert** (Alt+Shift+V): click the culvert inlet (upstream end),
-then the outlet across the road. The outlet becomes the culvert location and step 7
+**Place culvert on map** (step 7) or **Drainage → Place culvert** (Alt+Shift+V): the
+culvert, land cover and Layers windows are hidden so the whole map is free; click the
+culvert inlet (upstream end), then the outlet across the road. The windows come back
+(also on Esc) and step 7 shows the filled, highlighted fields. The outlet becomes the culvert location and step 7
 fills in from bare-earth LiDAR along the line:
 
 - **Length** – horizontal distance from inlet to outlet.
