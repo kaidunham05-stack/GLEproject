@@ -315,13 +315,67 @@ def elevation_row(watershed, units):
     return ["Elevation range", value, f'LiDAR ground: {relief["source"]}']
 
 
+def land_cover_breakdown_text(design):
+    """
+    Land cover shares for the site map's corner box, largest first, with the composite C and CN.
+    """
+
+    land_cover = design["landCover"]
+    rows = sorted(land_cover["rows"], key=lambda row: -row["percent"])
+
+    if not rows: return None
+
+    units = design["units"]["area"]
+    width = min(34, max(len(row["label"]) for row in rows))
+    lines = ["Land cover in the drainage area"]
+
+    for row in rows:
+
+        label = row["label"] if len(row["label"]) <= width else row["label"][:width - 1] + "…"
+        lines.append(f'{label:<{width}} {row["percent"]:5.1f}%  {row["area"]:7.2f} {units}')
+
+    composite = f'Composite C = {land_cover["C"]:.2f}'
+
+    if land_cover.get("CN") is not None: composite += f', CN = {land_cover["CN"]:.1f} (soil group {land_cover["hsg"]})'
+
+    lines.append(composite)
+
+    return "\n".join(lines)
+
+
+def site_summary_table(design, style):
+    """
+    Area, design peak flow and the land cover breakdown, so the site page stands on its own.
+    """
+
+    units = design["units"]
+    land_cover = design["landCover"]
+    peak = design["peak"]
+    storm = design["storm"]
+    rows = [
+        ["Item", "Value", "Share of area"],
+        ["Drainage area, A", f'{fixed(design["watershed"]["area"], 2)} {units["area"]}', "100%"],
+        [f'Design peak flow, Q ({storm["returnPeriod"]:g}-year)', peak["QText"], ""],
+    ]
+
+    for row in sorted(land_cover["rows"], key=lambda entry: -entry["percent"]):
+
+        rows.append([f'Land cover: {row["label"]}', f'{fixed(row["area"], 2)} {units["area"]}', f'{row["percent"]:.1f}%'])
+
+    composite = f'C = {land_cover["C"]:.2f}' + (f'; CN = {land_cover["CN"]:.1f} (soil group {land_cover["hsg"]})' if land_cover.get("CN") is not None else "")
+    rows.append(["Composite runoff factors", composite, ""])
+    table = grid_table(rows, [2.9 * inch, 2.3 * inch, CONTENT_WIDTH - 5.2 * inch], style, bold_last=True)
+
+    return KeepTogether([table_caption("Site summary: drainage area, peak flow and land cover", style), table])
+
+
 def watershed_section(design, map_png, style):
 
     units = design["units"]
     watershed = design["watershed"]
     tc = design["tc"]
     story = [Paragraph("2. Site and Watershed", style["h1"])]
-    caption = "Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area, design peak flow, culvert size, numbered vertices and the culvert location (triangle). Grid north is up."
+    caption = "Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area, design peak flow, culvert size, numbered vertices, the culvert location (triangle) and the land cover breakdown (lower right). Grid north is up."
     location_figure = figure(map_png, CONTENT_WIDTH * 0.92, caption, style)
 
     if location_figure is not None:
@@ -331,6 +385,8 @@ def watershed_section(design, map_png, style):
     else:
 
         story.append(Paragraph("No location map: draw the watershed with Measure → Area or capture the map view.", style["body"]))
+
+    story.append(site_summary_table(design, style))
 
     slope = watershed["averageSlope"]
     rows = [
@@ -364,12 +420,18 @@ def land_cover_section(design, land_cover_png, style):
     units = design["units"]
     land_cover = design["landCover"]
     soil_group = land_cover.get("hsg")
-    story = [CondPageBreak(2.5 * inch), Paragraph("3. Land Cover, Runoff Coefficient and Curve Number", style["h1"])]
+    heading = Paragraph("3. Land Cover, Runoff Coefficient and Curve Number", style["h1"])
+    story = [CondPageBreak(2.5 * inch)]
 
     if land_cover_png:
 
         caption = "Land cover map: land cover recognized from the aerial imagery and edited by the user, one color and hatch per land cover type, inside the drainage area (dashed). Grid north is up."
-        story.append(figure(land_cover_png, CONTENT_WIDTH * 0.86, caption, style))
+        # Keep the heading on the same page as its map.
+        story.append(KeepTogether([heading, figure(land_cover_png, CONTENT_WIDTH * 0.86, caption, style)]))
+
+    else:
+
+        story.append(heading)
 
     rows = [["Land cover / surface", f'Area ({units["area"]})', "Percent", "C", f'CN ({soil_group or "—"})', "Source of C and CN"]]
 
@@ -791,7 +853,7 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     if design["culvert"] and design["culvert"]["selected"]: map_lines.append(f'Culvert: {design["culvert"]["label"]}')
 
     area_text = "\n".join(map_lines)
-    map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text)
+    map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text, land_cover_breakdown_text(design))
     land_cover_png = land_cover_map(watershed.get("polygon"), design["landCover"].get("traced"), capture.get("image"), capture.get("extent"), crs_text)
     storm = design["storm"]
     idf_png = idf_chart(design["idf"], storm["duration"], storm["intensity"], storm["returnPeriod"], design["units"]["intensity"])

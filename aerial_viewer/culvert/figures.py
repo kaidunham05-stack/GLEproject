@@ -138,7 +138,7 @@ def draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text):
         axes.text(centroid_x, centroid_y, area_text, ha="center", va="center", fontsize=8.5, fontweight="bold", zorder=8, bbox={"facecolor": "white", "edgecolor": "black", "linewidth": 0.8, "pad": 3, "alpha": 0.92})
 
 
-def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system, crs_text, area_text=None):
+def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system, crs_text, area_text=None, breakdown_text=None):
     """
     Imagery of the measured area with the watershed boundary, edge lengths, area,
     culvert marker, scale bar, north arrow and legend.
@@ -213,6 +213,10 @@ def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system,
     draw_north_arrow(axes, extent)
 
     if handles: axes.legend(handles=handles, loc="upper left", fontsize=7, framealpha=0.9, edgecolor="black")
+
+    if breakdown_text:
+
+        axes.text(0.985, 0.015, breakdown_text, transform=axes.transAxes, ha="right", va="bottom", multialignment="left", fontsize=6.5, family="monospace", zorder=10, bbox={"facecolor": "white", "edgecolor": "black", "linewidth": 0.6, "pad": 3, "alpha": 0.92})
 
     return figure_png(figure)
 
