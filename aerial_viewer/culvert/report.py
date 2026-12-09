@@ -24,7 +24,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import CondPageBreak, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from .figures import culvert_profile, idf_chart, location_map, rating_curve
+from .figures import culvert_profile, idf_chart, land_cover_map, location_map, rating_curve
 from .geometry import to_wgs84
 from .project import output_folder, safe_file_stem
 from .units import CUBIC_METERS_PER_CUBIC_FOOT, METERS_PER_FOOT, MILLIMETERS_PER_INCH, SQUARE_METERS_PER_ACRE
@@ -348,25 +348,50 @@ def watershed_section(design, map_png, style):
     return story
 
 
-def land_cover_section(design, style):
+def land_cover_section(design, land_cover_png, style):
 
     units = design["units"]
     land_cover = design["landCover"]
-    story = [CondPageBreak(2.5 * inch), Paragraph("3. Land Cover and Runoff Coefficient", style["h1"])]
-    rows = [["Land cover / surface", f'Area ({units["area"]})', "Percent", "C", "C × fraction", "Source of C"]]
+    soil_group = land_cover.get("hsg")
+    story = [CondPageBreak(2.5 * inch), Paragraph("3. Land Cover, Runoff Coefficient and Curve Number", style["h1"])]
+
+    if land_cover_png:
+
+        caption = "Land cover map: land cover recognized from the aerial imagery and edited by the user, one color and hatch per land cover type, inside the drainage area (dashed). Grid north is up."
+        story.append(figure(land_cover_png, CONTENT_WIDTH * 0.86, caption, style))
+
+    rows = [["Land cover / surface", f'Area ({units["area"]})', "Percent", "C", f'CN ({soil_group or "—"})', "Source of C and CN"]]
 
     for row in land_cover["rows"]:
 
-        rows.append([row["label"], fixed(row["area"], 2), f'{row["percent"]:.1f}%', coefficient(row["c"]), f'{row["c"] * row["percent"] / 100:.3f}', row["source"]])
+        curve_number = f'{row["cn"]:.0f}' if row.get("cn") is not None else "—"
+        source = row["source"] + (f'; CN: {row["cnSource"]}' if row.get("cnSource") else "")
+        rows.append([row["label"], fixed(row["area"], 2), f'{row["percent"]:.1f}%', coefficient(row["c"]), curve_number, source])
 
     total_area = sum(row["area"] for row in land_cover["rows"])
     total_percent = sum(row["percent"] for row in land_cover["rows"])
-    rows.append(["Composite", fixed(total_area, 2), f"{total_percent:.1f}%", f'{land_cover["C"]:.2f}', f'{land_cover["C"]:.3f}', "Σ(Cj × Aj) / ΣA"])
-    widths = [1.75 * inch, 0.85 * inch, 0.65 * inch, 0.45 * inch, 0.8 * inch, CONTENT_WIDTH - 4.5 * inch]
-    story.append(KeepTogether([table_caption("Land cover and composite runoff coefficient", style), grid_table(rows, widths, style, bold_last=True)]))
+    composite_cn = f'{land_cover["CN"]:.1f}' if land_cover.get("CN") is not None else "—"
+    rows.append(["Composite", fixed(total_area, 2), f"{total_percent:.1f}%", f'{land_cover["C"]:.2f}', composite_cn, "Σ(Cj × Aj) / ΣA and Σ(CNj × Aj) / ΣA"])
+    widths = [1.75 * inch, 0.8 * inch, 0.6 * inch, 0.45 * inch, 0.6 * inch, CONTENT_WIDTH - 4.2 * inch]
+    story.append(KeepTogether([table_caption("Land cover, runoff coefficients and curve numbers", style), grid_table(rows, widths, style, bold_last=True)]))
     story.append(Spacer(1, 5))
     story.append(Paragraph(f"Composite runoff coefficient C = Σ(Cj × Aj) / ΣA = <b>{land_cover['C']:.2f}</b> (unrounded {land_cover['C']:.4f}). Coefficients come from reference/hydrology/runoff_coefficients.csv with the source shown for each row; rows marked “Entered by user” were typed or edited in the interface. Displayed values are rounded; calculations use full precision.", style["body"]))
-    story.append(Paragraph("Land cover percentages were typed or traced on the imagery in the interface; land cover was not read from a land-cover raster or estimated from imagery, so no land cover map is included. Soil type enters through the chosen runoff coefficient (sandy, loam or clay rows); no soils map is included.", style["body"]))
+
+    if land_cover.get("CN") is not None:
+
+        story.append(Paragraph(f"Composite curve number CN = Σ(CNj × Aj) / ΣA = <b>{land_cover['CN']:.1f}</b> for hydrologic soil group {soil_group}, chosen by the user because no soils data is loaded. Curve numbers come from reference/hydrology/curve_numbers.csv (TR-55 Tables 2-2a to 2-2c). CN is reported for the NRCS method; the peak flow in this report uses the Rational Method.", style["body"]))
+
+    else:
+
+        story.append(Paragraph("Composite curve number not computed: " + text(" ".join(land_cover.get("cnMissing") or [])), style["body"]))
+
+    if land_cover.get("traced"):
+
+        story.append(Paragraph("Land cover was recognized automatically from the 4-band aerial imagery (near-infrared vegetation index, canopy texture and color) and then checked and edited on screen by the user. Recognition is a suggestion only and should be field-checked; leaf-off imagery under-detects tree canopy.", style["body"]))
+
+    else:
+
+        story.append(Paragraph("Land cover percentages were typed or traced on the imagery in the interface; no land cover map is included. Soil type enters through the chosen runoff coefficient (sandy, loam or clay rows) and the chosen hydrologic soil group; no soils map is included.", style["body"]))
 
     return story
 
@@ -704,6 +729,7 @@ def write_results_csv(design, directory, produced):
         "crossing": design["project"]["name"] or design["project"]["title"],
         "drainage_area_ac": f'{design["watershed"]["areaSI"] / SQUARE_METERS_PER_ACRE:.2f}',
         "composite_c": f'{design["landCover"]["C"]:.2f}',
+        "composite_cn": f'{design["landCover"]["CN"]:.1f}' if design["landCover"].get("CN") is not None else "",
         "tc_min": f'{design["tc"]["used"]:.1f}',
         "return_period_yr": f'{storm["returnPeriod"]:g}',
         "method": "Rational",
@@ -755,13 +781,14 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
 
     area_text = "\n".join(map_lines)
     map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text)
+    land_cover_png = land_cover_map(watershed.get("polygon"), design["landCover"].get("traced"), capture.get("image"), capture.get("extent"), crs_text)
     storm = design["storm"]
     idf_png = idf_chart(design["idf"], storm["duration"], storm["intensity"], storm["returnPeriod"], design["units"]["intensity"])
     story = []
     story.extend(summary_section(design, produced, style))
     story.append(PageBreak())
     story.extend(watershed_section(design, map_png, style))
-    story.extend(land_cover_section(design, style))
+    story.extend(land_cover_section(design, land_cover_png, style))
     story.extend(peak_flow_section(design, idf_png, style))
     story.extend(rainfall_section(design, style))
     story.extend(hydraulics_section(design, style))

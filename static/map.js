@@ -54,6 +54,7 @@ export class ImageMap {
         this.point = null;
         this.measurement = null;
         this.watershedOutline = null;
+        this.landCover = null;
         this.addingPoint = false;
         this.documentPoints = [];
         this.selectedPointIds = new Set();
@@ -436,6 +437,48 @@ export class ImageMap {
     }
 
     /**
+     * Land cover polygons from the land cover window, filled in each type's fixed color.
+     * Holes use the even–odd rule so patches inside other patches stay visible.
+     */
+    drawLandCover(viewWest, viewNorth) {
+
+        const screen = (point) => [(point[0] - viewWest) / this.resolution, (viewNorth - point[1]) / this.resolution];
+        const context = this.context;
+        context.save();
+        context.globalAlpha = 0.5;
+        context.lineWidth = 0.75;
+        context.strokeStyle = "rgba(255, 255, 255, 0.9)";
+
+        for (const polygon of this.landCover.polygons) {
+
+            context.beginPath();
+
+            for (const ring of polygon.rings) {
+
+                const points = ring.map(screen);
+                context.moveTo(...points[0]);
+
+                for (const point of points.slice(1)) {
+
+                    context.lineTo(...point);
+
+                }
+
+                context.closePath();
+
+            }
+
+            context.fillStyle = polygon.color;
+            context.fill("evenodd");
+            context.stroke();
+
+        }
+
+        context.restore();
+
+    }
+
+    /**
      * Dashed outline of the drainage area captured by the culvert workflow.
      * Unlike a measurement it stays visible after Esc, so the report's area is clear.
      */
@@ -455,8 +498,15 @@ export class ImageMap {
         }
 
         context.closePath();
-        context.fillStyle = "rgba(155, 220, 135, 0.35)";
-        context.fill();
+
+        // The green tint would hide the land cover colors, so only the outline is drawn over them.
+        if (!this.landCover?.visible) {
+
+            context.fillStyle = "rgba(155, 220, 135, 0.35)";
+            context.fill();
+
+        }
+
         context.setLineDash([8, 5]);
         context.lineWidth = 2.5;
         context.strokeStyle = "#ffffff";
@@ -594,6 +644,10 @@ export class ImageMap {
         }
 
         if (this.point) this.drawPoint(viewWest, viewNorth);
+
+        const showLandCover = this.landCover?.visible && this.landCover.crs === this.view?.definition;
+
+        if (showLandCover) this.drawLandCover(viewWest, viewNorth);
 
         if (this.measurement) drawMeasurement(this.context, this.measurement, viewWest, viewNorth, this.resolution);
 

@@ -9,6 +9,7 @@ so the report always matches the values shown on screen.
 from math import asin, cos, radians, sin, sqrt
 
 from .geometry import area_distortion_warning, crs_label, edge_lengths_m, polygon_area_m2, to_wgs84
+from .landcover import composite_curve_number, land_cover_color
 from .rational import RATIONAL_MAX_AREA_M2, composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
 from .sizing import culvert_requested, size_culvert
 from .time_of_concentration import MINIMUM_RATIONAL_TC_MINUTES, time_of_concentration
@@ -121,6 +122,56 @@ def land_cover_warnings(entries, rows, reference):
             warnings.append(f"Runoff coefficient for '{entry.label}' was changed from the reference value {listed['c']:.2f} to {entry.runoff_coefficient:.2f} by the user.")
 
     return warnings
+
+
+def land_cover_map(traced, watershed):
+    """
+    Traced land cover polygons for the report map, if they belong to this drainage area.
+    """
+
+    if not isinstance(traced, dict): return None
+
+    polygons = traced.get("polygons")
+    same_crs = traced.get("crs") and traced.get("crs") == watershed.get("crs")
+
+    if not isinstance(polygons, list) or not polygons or not same_crs: return None
+
+    cleaned = []
+
+    for polygon in polygons[:4000]:
+
+        rings = polygon.get("rings") if isinstance(polygon, dict) else None
+
+        if not isinstance(rings, list) or not rings: continue
+
+        cleaned.append({"landCover": str(polygon.get("landCover") or ""), "color": land_cover_color(str(polygon.get("landCover") or "")), "rings": rings})
+
+    return {"polygons": cleaned, "crs": traced["crs"]} if cleaned else None
+
+
+def curve_number_rows(entries, rows, reference, soil_group):
+    """
+    CN of each land cover row for the site's hydrologic soil group, and the composite CN.
+
+    The composite is left empty, with the reason, when the soil group or any row's CN is
+    missing: CN values come only from reference/hydrology/curve_numbers.csv.
+    """
+
+    if not soil_group: return {"values": [None] * len(entries), "CN": None, "hsg": None, "missing": ["Choose the hydrologic soil group of the drainage area to compute the composite CN."]}
+
+    values = []
+    missing = []
+
+    for entry, row in zip(entries, rows):
+
+        listed = reference.curve_number(row.get("key") or row.get("label"), soil_group)
+        values.append(listed)
+
+        if listed is None: missing.append(f"No curve number for '{entry.label}' (soil group {soil_group}) in reference/hydrology/curve_numbers.csv.")
+
+    composite = None if missing else composite_curve_number([(listed["cn"], entry.percent) for listed, entry in zip(values, entries)])
+
+    return {"values": values, "CN": composite, "hsg": soil_group, "missing": missing}
 
 
 def distance_km(latitude_1, longitude_1, latitude_2, longitude_2):
@@ -309,6 +360,8 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
     entries = parse_land_cover(land_cover_rows)
     C = composite_runoff_coefficient(entries)
     warnings.extend(land_cover_warnings(entries, land_cover_rows, reference))
+    soil_group = str((inputs.get("watershed") or {}).get("hsg") or "").upper() or None
+    curve_numbers = curve_number_rows(entries, land_cover_rows, reference, soil_group)
 
     road_class = project.get("roadType") or reference.design_criteria[0]["road_class"]
     road_class = LEGACY_ROAD_CLASSES.get(road_class, road_class)
@@ -381,6 +434,10 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "Pipe cover, wall thickness, structural strength, debris, ice and fish passage are not checked.",
         ])
 
+    if curve_numbers["CN"] is not None: assumptions.append(f"Composite curve number CN = Σ(CNᵢ × Aᵢ) / ΣAᵢ for hydrologic soil group {curve_numbers['hsg']}, with CN from reference/hydrology/curve_numbers.csv (TR-55 Tables 2-2a to 2-2c). CN is reported for the NRCS method; the peak flow here uses the Rational Method.")
+
+    if land_cover_map(inputs.get("landCoverMap"), inputs.get("watershed") or {}): assumptions.append("Land cover was recognized automatically from the aerial imagery (vegetation index and texture) and then checked and edited by the user; it should be field-checked.")
+
     if area_source != "Entered by user": assumptions.append("Drainage area is the planar area of the measured polygon in the projected map CRS; it was not delineated from a DEM.")
 
     tc_segments = []
@@ -400,10 +457,10 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
     total_display_area = units.from_si("area", area_m2)
     land_cover = []
 
-    for entry in entries:
+    for entry, curve in zip(entries, curve_numbers["values"]):
 
         entry_area = total_display_area * entry.percent / 100
-        land_cover.append({"label": entry.label, "c": entry.runoff_coefficient, "percent": entry.percent, "area": entry_area, "source": entry.source})
+        land_cover.append({"label": entry.label, "c": entry.runoff_coefficient, "cn": curve["cn"] if curve else None, "cnSource": curve["source"] if curve else None, "percent": entry.percent, "area": entry_area, "source": entry.source})
 
     Q_display = units.from_si("flow", peak.Q_peak)
     intensity_display = units.from_si("intensity", rainfall["intensity"])
@@ -457,7 +514,7 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "flowLength": units.from_si("length", Tc.flow_length) if Tc.segments else None,
             "averageSlope": Tc.average_slope,
         },
-        "landCover": {"rows": land_cover, "C": C},
+        "landCover": {"rows": land_cover, "C": C, "CN": curve_numbers["CN"], "hsg": curve_numbers["hsg"], "cnMissing": curve_numbers["missing"], "traced": land_cover_map(inputs.get("landCoverMap"), watershed_input)},
         "tc": {
             "segments": tc_segments,
             "computed": Tc.computed_minutes if Tc.segments else None,

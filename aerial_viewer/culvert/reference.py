@@ -20,6 +20,9 @@ DESIGN_CRITERIA_FILE = Path("reference/criteria/design_criteria.csv")
 INLET_COEFFICIENTS_FILE = Path("reference/culverts/inlet_control_coefficients.csv")
 ENTRANCE_LOSS_FILE = Path("reference/culverts/entrance_loss.csv")
 CULVERT_SIZES_FILE = Path("reference/culverts/culvert_sizes.csv")
+CURVE_NUMBERS_FILE = Path("reference/hydrology/curve_numbers.csv")
+RECOGNITION_FILE = Path("reference/hydrology/land_cover_recognition.csv")
+SOIL_GROUPS = ("A", "B", "C", "D")
 REQUIRED_COLUMNS = {
     RUNOFF_COEFFICIENTS_FILE: {"land_cover", "hsg", "c_value", "source"},
     FREQUENCY_FACTORS_FILE: {"return_period_max_yr", "cf", "source"},
@@ -27,7 +30,11 @@ REQUIRED_COLUMNS = {
     INLET_COEFFICIENTS_FILE: {"shape", "material", "inlet_edge", "chart", "scale", "form", "k", "m", "c", "y", "slope_correction", "source"},
     ENTRANCE_LOSS_FILE: {"shape", "material", "inlet_edge", "ke", "source"},
     CULVERT_SIZES_FILE: {"shape", "material", "span_in", "rise_in", "mannings_n", "source"},
+    CURVE_NUMBERS_FILE: {"land_cover", "cn_a", "cn_b", "cn_c", "cn_d", "source"},
+    RECOGNITION_FILE: {"recognized_class", "land_cover", "description", "source"},
 }
+# Older project folders may carry their own reference/ copy without the land cover tables.
+OPTIONAL_FILES = (CURVE_NUMBERS_FILE, RECOGNITION_FILE)
 PLACEHOLDER = "PLACEHOLDER"
 
 
@@ -84,10 +91,34 @@ class ReferenceTables:
     placeholders: list = field(default_factory=list)
     inlets: list = field(default_factory=list)
     culvert_sizes: list = field(default_factory=list)
+    curve_numbers: list = field(default_factory=list)
+    recognition: list = field(default_factory=list)
 
     def coefficient(self, land_cover):
 
         return next((entry for entry in self.runoff_coefficients if entry["land_cover"] == land_cover), None)
+
+    def curve_number(self, land_cover, hsg):
+        """
+        CN for a land cover and hydrologic soil group, with its source, or None when not listed.
+        """
+
+        group = str(hsg or "").upper()
+
+        if group not in SOIL_GROUPS: return None
+
+        entry = next((row for row in self.curve_numbers if row["land_cover"] == land_cover), None)
+
+        if entry is None or entry["placeholder"]: return None
+
+        return {"cn": entry[f"cn_{group.lower()}"], "source": entry["source"]}
+
+    def recognition_defaults(self):
+        """
+        Land cover the recognizer suggests for each recognized class ("" = user must choose).
+        """
+
+        return {row["recognized_class"]: row["land_cover"] for row in self.recognition}
 
     def frequency_factor(self, return_period):
         """
@@ -128,7 +159,7 @@ class ReferenceTables:
 
     def files(self):
 
-        return [relative.as_posix() for relative in REQUIRED_COLUMNS]
+        return [relative.as_posix() for relative in REQUIRED_COLUMNS if relative not in OPTIONAL_FILES or (self.root / relative.relative_to("reference")).is_file()]
 
     def options(self):
 
@@ -137,6 +168,8 @@ class ReferenceTables:
             "roadClasses": [{"key": entry["road_class"], "label": entry["road_class"], "returnPeriod": entry["design_return_period_yr"], "placeholder": entry["placeholder"]} for entry in self.design_criteria],
             "culvertInlets": [{"material": entry["material"], "edge": entry["inlet_edge"]} for entry in self.inlets],
             "culvertSizes": [{"material": entry["material"], "span": entry["span_in"], "rise": entry["rise_in"]} for material in dict.fromkeys(entry["material"] for entry in self.culvert_sizes) for entry in self.sizes(material)],
+            "curveNumbers": [{"land_cover": entry["land_cover"], "source": entry["source"], **{group: entry[f"cn_{group.lower()}"] for group in SOIL_GROUPS}} for entry in self.curve_numbers],
+            "recognition": self.recognition,
             "placeholders": self.placeholders,
             "files": self.files(),
         }
@@ -219,5 +252,35 @@ def load_reference_tables(root):
         if placeholder: placeholders.append(f"{DESIGN_CRITERIA_FILE.as_posix()}: {row['road_class']}")
 
     inlets, sizes = load_culvert_tables(root)
+    curve_numbers, recognition = load_land_cover_tables(root, placeholders)
 
-    return ReferenceTables(root, coefficients, factors, criteria, placeholders, inlets, sizes)
+    return ReferenceTables(root, coefficients, factors, criteria, placeholders, inlets, sizes, curve_numbers, recognition)
+
+
+def load_land_cover_tables(root, placeholders):
+    """
+    TR-55 curve numbers by soil group, and the recognizer's default land cover per class.
+    """
+
+    curve_numbers = []
+    recognition = []
+
+    if (root / CURVE_NUMBERS_FILE.relative_to("reference")).is_file():
+
+        for line, row in enumerate(read_table(root, CURVE_NUMBERS_FILE), start=2):
+
+            placeholder = is_placeholder(row)
+            values = {} if placeholder else {f"cn_{group.lower()}": number(row, f"cn_{group.lower()}", CURVE_NUMBERS_FILE, line) for group in SOIL_GROUPS}
+            out_of_range = any(not 30 <= value <= 100 for value in values.values())
+
+            if out_of_range: raise ValueError(f"{CURVE_NUMBERS_FILE.as_posix()}, row {line}: CN must be between 30 and 100.")
+
+            curve_numbers.append({"land_cover": row["land_cover"], "source": row["source"], "placeholder": placeholder, **values})
+
+            if placeholder: placeholders.append(f"{CURVE_NUMBERS_FILE.as_posix()}: {row['land_cover']}")
+
+    if (root / RECOGNITION_FILE.relative_to("reference")).is_file():
+
+        recognition = [{"recognized_class": row["recognized_class"], "land_cover": row["land_cover"], "description": row["description"], "source": row["source"]} for row in read_table(root, RECOGNITION_FILE)]
+
+    return curve_numbers, recognition

@@ -172,8 +172,12 @@
   confirmed by the user, never assumed. Coefficients and design criteria come
   only from the cited CSVs in `reference/`; never add them to code, and keep
   PLACEHOLDER rows flagged in the interface and report. Do not present the
-  synthetic sample IDF table as NOAA data. Culvert hydraulics (HDS-5) are not
-  implemented yet.
+  synthetic sample IDF table as NOAA data. Culvert hydraulics follow FHWA HDS-5.
+- Drainage → Trace drainage area (Alt+Shift+W) and Land cover… (Alt+Shift+C).
+  Recognized land cover is only a suggestion the user checks and edits; C and CN
+  come only from the reference CSVs (`curve_numbers.csv` from TR-55), and land cover
+  without a listed value is reported, never estimated. Keep land cover clipped to
+  the drainage area with no overlaps (the newer polygon wins).
 
 ## Rendering and data safeguards
 

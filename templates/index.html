@@ -60,10 +60,15 @@
                 <button id="add-point" type="button" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Alt+Shift+P">Point <span class="menu-shortcut" aria-hidden="true">Alt+Shift+P</span></button>
                 <button id="add-polyline" type="button" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Alt+Shift+L">Polyline <span class="menu-shortcut" aria-hidden="true">Alt+Shift+L</span></button>
             </div>
+            <button id="drainage-button" type="button" popovertarget="drainage-menu" aria-haspopup="menu" disabled>Drainage</button>
+            <div id="drainage-menu" popover role="menu" aria-label="Drainage">
+                <button id="trace-drainage" type="button" role="menuitemcheckbox" aria-checked="false" aria-keyshortcuts="Alt+Shift+W">Trace drainage area <span class="menu-shortcut" aria-hidden="true">Alt+Shift+W</span></button>
+                <button id="open-land-cover" type="button" role="menuitem" aria-keyshortcuts="Alt+Shift+C">Land cover… <span class="menu-shortcut" aria-hidden="true">Alt+Shift+C</span></button>
+            </div>
             <button id="culvert-button" type="button" popovertarget="culvert-menu" aria-haspopup="menu" disabled>Culvert</button>
             <div id="culvert-menu" popover role="menu" aria-label="Culvert">
                 <button id="open-culvert-design" type="button" role="menuitem">Peak flow, culvert size &amp; report…</button>
-                <p class="hint">Measure → Area draws the watershed;<br>a plain click sets the culvert location.</p>
+                <p class="hint">Drainage → Trace drainage area draws the watershed;<br>a plain click sets the culvert location.</p>
             </div>
             <button id="export-button" type="button" popovertarget="export-menu" aria-haspopup="menu" disabled>Export</button>
             <div id="export-menu" popover role="menu" aria-label="Export points">
@@ -240,5 +245,6 @@
     </dialog>
     <feature-editor id="feature-editor"></feature-editor>
     <culvert-panel id="culvert-panel"></culvert-panel>
+    <land-cover-panel id="land-cover-panel"></land-cover-panel>
 </body>
 </html>

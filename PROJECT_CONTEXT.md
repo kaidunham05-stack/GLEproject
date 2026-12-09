@@ -93,7 +93,9 @@ From the README:
 | SSURGO soils | Not downloaded yet | Goes in `data/soils/` |
 | FEMA flood zones (optional) | Not downloaded yet | Goes in `data/flood/` |
 | Reference tables: runoff coefficients, frequency factors, design criteria | Created (C and Cf transcribed from FHWA HEC-22 Tables 3-1/3-2; design criteria rows are `PLACEHOLDER`) | `reference/hydrology/`, `reference/criteria/` |
-| Reference tables: CN, TR-55 unit peak, HDS-5 coefficients, pipe sizes | Not created yet | Go in `reference/` |
+| Reference tables: CN (TR-55 Table 2-2), land cover recognition defaults | Created 2026-12-08 | `reference/hydrology/` |
+| Reference tables: HDS-5 coefficients, pipe sizes | Created | `reference/culverts/` |
+| Reference tables: TR-55 unit peak | Not created yet | Go in `reference/` |
 
 Verified facts:
 
@@ -112,6 +114,14 @@ Done (Aden, 2026-12-01, pull request #1 on `GLEproject`):
 - The drainage area is drawn with **Measure → Area** for now; the polygon feature type (phase 1) is not built.
 - Reference tables in `reference/` with a `source` per row; C and Cf from HEC-22 (team to confirm or replace with WisDOT FDM values), design criteria `PLACEHOLDER`.
 - Tests: `tests/test_culvert.py` (hand-computed cases, worked example of 22.2 cfs) and `tests/culvert-units.test.mjs`.
+
+Done (Kai and Aden, 2026-12-08, branches `culvert-sizing` and `tracing-land-cover`):
+
+- HDS-5 culvert sizing, NOAA Atlas 14 rainfall download, WisDOT design criteria.
+- **Drainage** menu: trace the drainage area; Land cover window recognizes land
+  cover from the RGBN imagery as color-coded polygons, lets the user fix it, and
+  computes composite C and CN (one soil group chosen by the user). The report has a
+  land cover map and a CN column.
 
 Next, in order:
 

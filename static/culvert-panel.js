@@ -65,10 +65,11 @@ export class CulvertPanel extends HTMLElement {
     constructor() {
 
         super();
-        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}};
+        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}, showLandCover: () => {}};
         this.options = null;
         this.unitSystem = "US";
         this.watershed = {polygon: null, crs: null, crsUnits: null};
+        this.landCoverMap = null;
         this.outlet = null;
         this.rainfallFiles = [];
         this.savedInputs = null;
@@ -155,7 +156,7 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="1" hidden>
                 <h3>2 · Drainage area and culvert location</h3>
-                <p class="hint">Draw the watershed with <b>Measure → Area</b> (click the boundary vertices), then press <b>Use measured area</b> before pressing Esc. Use a projected CRS in metres or feet.</p>
+                <p class="hint">Trace the watershed with <b>Drainage → Trace drainage area</b> (Alt+Shift+W): click around the area that drains to the culvert and press Enter. It is captured here automatically. You can also outline it with <b>Measure → Area</b> and press <b>Use measured area</b> before pressing Esc. Use a projected CRS in metres or feet.</p>
                 <div class="culvert-actions">
                     <button type="button" data-action="use-measured">Use measured area</button>
                     <button type="button" data-action="use-point">Use last clicked point as culvert</button>
@@ -171,7 +172,9 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="2" hidden>
                 <h3>3 · Land cover and runoff coefficient</h3>
-                <p class="hint">Percent of the drainage area for each surface. Defaults are midpoints of the HEC-22 Table 3-1 ranges; edit C to suit the site. To trace a surface, outline it with <b>Measure → Area</b>, then press <b>Use traced</b> on its row.</p>
+                <p class="hint">Percent of the drainage area for each surface. Defaults are midpoints of the HEC-22 Table 3-1 ranges; edit C to suit the site. <b>Drainage → Land cover…</b> (Alt+Shift+C) recognizes the land cover from the imagery and fills this table. To trace one surface by hand, outline it with <b>Measure → Area</b>, then press <b>Use traced</b> on its row.</p>
+                <div class="culvert-actions"><button type="button" data-action="open-land-cover">Recognize land cover…</button><label class="culvert-compact">Hydrologic soil group <select name="hsg" title="Soil group for the curve numbers (TR-55). No soils data is loaded, so one group is used for the whole area."><option value="">Not set</option><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option></select></label></div>
+                <p data-role="land-cover-map" class="culvert-readout" hidden></p>
                 <table class="culvert-table"><thead><tr><th>Surface</th><th title="Runoff coefficient (0–1)">C</th><th>% of area</th><th></th></tr></thead><tbody data-role="land-cover"></tbody></table>
                 <div class="culvert-actions"><button type="button" data-action="add-land-cover">Add surface</button><span data-role="land-cover-total" class="culvert-readout"></span></div>
             </section>
@@ -795,13 +798,87 @@ export class CulvertPanel extends HTMLElement {
 
         if (!usable) return this.message("Use Measure → Area and click at least three boundary vertices first, then press Use measured area.", "warning");
 
-        this.watershed = {polygon: measurement.points.map((point) => [point[0], point[1]]), crs: state.crs, crsUnits: state.crsUnits};
+        this.setWatershed(measurement.points, state.crs, state.crsUnits);
+        this.message(`Captured a ${measurement.points.length}-vertex drainage area; it stays outlined on the map. You can press Esc to leave the Area tool.`);
+
+    }
+
+    /**
+     * Use a traced or measured polygon as the drainage area. Land cover traced for a
+     * previous drainage area no longer applies, so it is dropped from the map and report.
+     */
+    setWatershed(points, crs, crsUnits = null) {
+
+        this.watershed = {polygon: points.map((point) => [point[0], point[1]]), crs, crsUnits};
         this.query('[name="areaSource"][value="measured"]').checked = true;
         this.field("area").disabled = true;
         this.ports.showWatershed(this.watershed.polygon, this.watershed.crs);
+
+        if (this.landCoverMap) {
+
+            this.landCoverMap = null;
+            this.ports.showLandCover(null);
+            this.showLandCoverMap();
+
+        }
+
         this.markChanged();
         this.showWatershed();
-        this.message(`Captured a ${measurement.points.length}-vertex drainage area; it stays outlined on the map. You can press Esc to leave the Area tool.`);
+
+    }
+
+    /**
+     * Drainage area for the land cover window, with its planar area in acres when the CRS units are known.
+     */
+    drainage() {
+
+        if (!this.watershed.polygon || !this.watershed.crs) return null;
+
+        const factor = {"metre": 1, "meter": 1, "foot": 0.3048, "US survey foot": 1200 / 3937}[this.watershed.crsUnits ?? this.ports.mapState()?.crsUnits];
+        const acres = factor ? polygonArea(this.watershed.polygon) * factor * factor / 4046.8564224 : null;
+
+        return {polygon: this.watershed.polygon, crs: this.watershed.crs, acres};
+
+    }
+
+    folder() {
+
+        return this.field("folder").value.trim();
+
+    }
+
+    /**
+     * Replace the land cover rows with the recognized and edited land cover.
+     */
+    applyLandCover({rows, hsg, polygons, crs, compositeC, compositeCN}) {
+
+        if (!this.options) return this.message("Open the culvert workflow once so it can load the reference tables, then try again.", "warning");
+
+        const table = this.query('[data-role="land-cover"]');
+        table.replaceChildren();
+
+        for (const row of rows) {
+
+            this.addLandCoverRow({key: row.landCover, percent: row.percent});
+
+        }
+
+        this.field("hsg").value = hsg;
+        this.landCoverMap = {polygons, crs, compositeC, compositeCN};
+        this.showLandCoverMap();
+        this.updateLandCoverTotal();
+        this.markChanged();
+        this.showStep(2);
+        this.message(`Land cover from the imagery: ${rows.length} type${rows.length === 1 ? "" : "s"}, C = ${compositeC.toFixed(2)}${compositeCN === null ? "" : `, CN = ${compositeCN.toFixed(1)}`} (soil group ${hsg}).`);
+
+    }
+
+    showLandCoverMap() {
+
+        const status = this.query('[data-role="land-cover-map"]');
+        status.hidden = !this.landCoverMap;
+
+        if (this.landCoverMap) status.textContent = `Land cover map: ${this.landCoverMap.polygons.length} polygons recognized from the imagery (shown on the map and in the report). Editing a row's percent here does not change the map.`;
 
     }
 
@@ -904,8 +981,9 @@ export class CulvertPanel extends HTMLElement {
             project: {name: value("name"), title: value("title"), preparedBy: value("preparedBy"), date: value("date"), notes: this.field("notes").value.trim(), unitSystem: this.unitSystem, roadType: value("roadType")},
             folder: value("folder"),
             outlet: this.outlet,
-            watershed: {source: areaSource, polygon: this.watershed.polygon, crs: this.watershed.crs, area: numberOrNull(this.field("area"))},
+            watershed: {source: areaSource, polygon: this.watershed.polygon, crs: this.watershed.crs, area: numberOrNull(this.field("area")), hsg: value("hsg") || null},
             landCover: this.collectLandCover(),
+            landCoverMap: this.landCoverMap,
             culvert: this.collectCulvert(),
             flowPath: {segments: this.collectSegments(), overrideMinutes: numberOrNull(this.field("tcOverride")), overrideReason: value("tcReason")},
             storm: {
@@ -946,6 +1024,10 @@ export class CulvertPanel extends HTMLElement {
         this.query(`[name="areaSource"][value="${watershed.source === "manual" ? "manual" : "measured"}"]`).checked = true;
         this.field("area").disabled = watershed.source !== "manual";
         this.field("area").value = watershed.area ?? "";
+        this.field("hsg").value = watershed.hsg ?? "";
+        this.landCoverMap = inputs.landCoverMap ?? null;
+        this.ports.showLandCover(this.landCoverMap);
+        this.showLandCoverMap();
         this.query('[data-role="land-cover"]').replaceChildren();
 
         for (const row of inputs.landCover ?? []) {
@@ -1023,6 +1105,7 @@ export class CulvertPanel extends HTMLElement {
             inspect: () => this.inspect(),
             "load-saved": () => { this.loadInputs(this.savedInputs); this.message("Saved inputs loaded."); },
             "use-measured": () => this.useMeasured(),
+            "open-land-cover": () => this.dispatchEvent(new CustomEvent("open-land-cover", {bubbles: true})),
             "use-point": () => this.usePoint(),
             "add-land-cover": () => { this.addLandCoverRow({key: this.options.runoffCoefficients[0]?.key, percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },
             "add-segment": () => { this.addSegment({type: "channel"}); this.markChanged(); },
@@ -1178,7 +1261,7 @@ export class CulvertPanel extends HTMLElement {
 
         const resets = {
             1: () => { this.watershed = {polygon: null, crs: null, crsUnits: null}; this.ports.showWatershed(null); this.outlet = null; this.field("area").value = ""; this.showWatershed(); },
-            2: () => { this.query('[data-role="land-cover"]').replaceChildren(); this.addDefaultLandCover(); },
+            2: () => { this.query('[data-role="land-cover"]').replaceChildren(); this.addDefaultLandCover(); this.landCoverMap = null; this.ports.showLandCover(null); this.showLandCoverMap(); },
             3: () => { this.query('[data-role="segments"]').replaceChildren(); this.addSegment({type: "sheet", length: 100, slope: 0.02, n: 0.24}); this.field("tcOverride").value = ""; this.field("tcReason").value = ""; },
             4: () => { const road = this.options.roadTypes.find((entry) => entry.key === this.field("roadType").value); this.field("returnPeriod").value = road?.returnPeriod ?? 25; this.field("returnPeriodReason").value = ""; this.field("p2Depth").value = ""; this.field("intensityOverride").value = ""; this.field("intensityReason").value = ""; },
         };
@@ -1411,6 +1494,7 @@ export class CulvertPanel extends HTMLElement {
         const rows = [
             ["Drainage area, A", `${format(result.watershed.area, 2)} ${units.area}`, result.watershed.areaSource],
             ["Composite runoff coefficient, C", format(result.landCover.C, 2), "Σ(Cj·Aj) / ΣA"],
+            ["Composite curve number, CN", result.landCover.CN === null ? "—" : format(result.landCover.CN, 1), result.landCover.CN === null ? result.landCover.cnMissing.join(" ") : `Σ(CNj·Aj) / ΣA, soil group ${result.landCover.hsg} (TR-55)`],
             ["Frequency factor, Cf", format(result.peak.Cf, 2), `${result.storm.returnPeriod}-year storm, ${result.frequencySource}`],
             ["Cf × C", format(result.peak.CCf, 3), result.peak.capped ? "Limited to 1.0" : ""],
             ["Time of concentration, Tc", `${format(result.tc.used, 1)} min`, result.tc.overridden ? `Override: ${result.tc.overrideReason}` : result.tc.minimumApplied ? `Computed ${format(result.tc.computed, 1)} min; 5-min minimum applied` : "TR-55 segmental method"],

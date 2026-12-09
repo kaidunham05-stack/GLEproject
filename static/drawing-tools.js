@@ -1,29 +1,48 @@
 /**
  * One active drawing/measurement tool, with draft and async-save ownership.
  */
-import {Measurement} from "./measurements.js";
+import {Measurement, polygonArea} from "./measurements.js";
+
+// Menu item and parent menu of each tool; "paint" is started by the land cover window.
+const TOOL_BUTTONS = {distance: ["measure-distance", "measure-menu"], area: ["measure-area", "measure-menu"], radius: ["measure-radius", "measure-menu"], point: ["add-point", "add-menu"], polyline: ["add-polyline", "add-menu"], trace: ["trace-drainage", "drainage-menu"], paint: [null, null]};
+// Tools that draw a closed polygon and hand it to `onPolygon` when it closes.
+const POLYGON_TOOLS = new Set(["trace", "paint"]);
+const SQUARE_METERS_PER_ACRE = 4046.8564224;
+const METERS_PER_UNIT = {"metre": 1, "meter": 1, "foot": 0.3048, "US survey foot": 1200 / 3937};
 
 export class DrawingTools {
 
-    constructor({viewer, elements, mapInfo, groupId, features, available, showPoint, units}) {
+    constructor({viewer, elements, mapInfo, groupId, features, available, showPoint, units, onPolygon = () => {}}) {
 
-        Object.assign(this, {viewer, elements, mapInfo, groupId, features, available, showPoint, units});
+        Object.assign(this, {viewer, elements, mapInfo, groupId, features, available, showPoint, units, onPolygon});
         this.mode = "none";
         this.epoch = 0;
         this.saving = false;
+        this.paintLabel = "";
         this.listeners = new AbortController();
         const options = {signal: this.listeners.signal};
 
-        for (const type of ["distance", "area", "radius", "point", "polyline"]) {
+        for (const [type, [id]] of Object.entries(TOOL_BUTTONS)) {
 
-            const id = `${["point", "polyline"].includes(type) ? "add" : "measure"}-${type}`;
-            elements[id].addEventListener("click", () => this.activate(type), options);
+            if (id) elements[id]?.addEventListener("click", () => this.activate(type), options);
 
         }
 
         document.addEventListener("keydown", (event) => {
 
             if (event.key === "Escape" && this.mode !== "none") this.deactivate();
+
+            const editing = event.target?.closest?.("input, textarea, select, [contenteditable]");
+            const closesPolygon = event.key === "Enter" && POLYGON_TOOLS.has(this.mode) && !editing;
+
+            if (closesPolygon) {
+
+                // Keep the map from treating Enter as "pick the centre point" once the tool has closed.
+                event.preventDefault();
+                event.stopPropagation();
+                this.closePolygon();
+
+            }
 
         }, {...options, capture: true});
         window.addEventListener("viewer:before-reload", (event) => {
@@ -50,10 +69,9 @@ export class DrawingTools {
         this.viewer.measurement = null;
         this.viewer.point = null;
 
-        for (const type of ["distance", "area", "radius", "point", "polyline"]) {
+        for (const [id] of Object.values(TOOL_BUTTONS)) {
 
-            const id = `${["point", "polyline"].includes(type) ? "add" : "measure"}-${type}`;
-            this.elements[id].setAttribute("aria-checked", "false");
+            if (id) this.elements[id]?.setAttribute("aria-checked", "false");
 
         }
 
@@ -62,25 +80,71 @@ export class DrawingTools {
 
     }
 
-    activate(type) {
+    /**
+     * Start a tool. `label` names the land cover being painted, for the status bar.
+     */
+    activate(type, label = "") {
 
         if (!this.available()) return;
 
         const adding = ["point", "polyline"].includes(type);
-        this.elements[adding ? "add-menu" : "measure-menu"].hidePopover();
+        const [id, menu] = TOOL_BUTTONS[type];
+
+        if (menu) this.elements[menu]?.hidePopover();
+
         this.deactivate();
 
         if (!adding && this.mapInfo().crs.geographic) return this.status("Choose a projected coordinate system using the CRS badge before measuring.");
 
         this.mode = type;
+        this.paintLabel = label;
         this.viewer.addingPoint = adding;
-        this.measurement = adding ? null : new Measurement(type);
+        this.measurement = adding ? null : new Measurement(POLYGON_TOOLS.has(type) ? "area" : type);
         this.viewer.measurement = this.measurement;
-        const id = `${adding ? "add" : "measure"}-${type}`;
-        this.elements[id].setAttribute("aria-checked", "true");
-        const instructions = {point: "Add Point · Click to add points to the selected layer", polyline: "Add Polyline · Click vertices · Enter saves the polyline · Esc cancels the draft", distance: "Distance · Click successive points for cumulative distance", area: "Area · Click polygon vertices; the outline closes automatically. Click the first vertex to finish", radius: "Radius · Click three points on the circle"};
+
+        if (id) this.elements[id]?.setAttribute("aria-checked", "true");
+
+        const instructions = {point: "Add Point · Click to add points to the selected layer", polyline: "Add Polyline · Click vertices · Enter saves the polyline · Esc cancels the draft", distance: "Distance · Click successive points for cumulative distance", area: "Area · Click polygon vertices; the outline closes automatically. Click the first vertex to finish", radius: "Radius · Click three points on the circle", trace: "Trace drainage area · Click around the area that drains to the culvert · Click the first vertex or press Enter to close", paint: `Land cover · Outline ${label || "the land cover"} · Click the first vertex or press Enter to close`};
         this.status(`${instructions[type]} · Esc to stop`);
         this.elements.map.focus();
+
+    }
+
+    acres(points) {
+
+        const factor = METERS_PER_UNIT[this.mapInfo().crs.units];
+
+        return factor ? polygonArea(points) * factor * factor / SQUARE_METERS_PER_ACRE : null;
+
+    }
+
+    /**
+     * Finish a trace or paint polygon: hand it over, then stay in the tool for the next one.
+     */
+    closePolygon() {
+
+        const points = this.measurement?.points ?? [];
+
+        if (points.length < 3) return this.status("Click at least three vertices before closing the polygon · Esc to stop");
+
+        const type = this.mode;
+        const polygon = points.map((point) => [point[0], point[1]]);
+        const crs = this.mapInfo().definition;
+
+        if (type === "trace") {
+
+            this.deactivate();
+
+        } else {
+
+            this.measurement = new Measurement("area");
+            this.viewer.measurement = this.measurement;
+            this.status(`Land cover · Outline the next ${this.paintLabel || "polygon"} · Esc to stop`);
+            this.viewer.redraw();
+
+        }
+
+        this.onPolygon(type, polygon, crs);
 
     }
 
@@ -106,6 +170,18 @@ export class DrawingTools {
 
             this.viewer.polylineDraft.push([...point]);
             this.status(`Polyline · ${this.viewer.polylineDraft.length} vertices · Enter to finish · Esc to cancel draft and stop`);
+
+        } else if (POLYGON_TOOLS.has(this.mode)) {
+
+            const message = this.measurement.add(point, this.viewer.resolution * 6);
+
+            if (this.measurement.closed) return this.closePolygon();
+
+            const count = this.measurement.points.length;
+            const acres = count >= 3 ? this.acres(this.measurement.points) : null;
+            const name = this.mode === "trace" ? "Drainage area" : this.paintLabel || "Land cover";
+            const size = acres === null ? `${count} ${count === 1 ? "vertex" : "vertices"}` : `${acres.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})} ac`;
+            this.status(`${name} · ${size}${message ? ` · ${message}` : ""} · Enter or click the first vertex to close · Esc to stop`);
 
         } else {
 

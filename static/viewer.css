@@ -444,7 +444,7 @@ feature-editor [data-role="features-table"] tr.is-dirty { background: #fff8db; }
 
 .document-actions #export-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
 .document-actions #export-button:hover:not(:disabled), .document-actions:has(#export-menu:popover-open) #export-button { background: #e1eff6; }
-#export-menu { position: fixed; inset: 35px auto auto min(357px, max(10px, calc(100vw - 275px))); margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#export-menu { position: fixed; inset: 35px auto auto min(444px, max(10px, calc(100vw - 275px))); margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
 #export-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #export-menu button:hover:not(:disabled) { background: #e1eff6; }
 #export-menu .hint { margin: 8px 12px; }
@@ -456,10 +456,17 @@ feature-editor [data-role="features-table"] tr.is-dirty { background: #fff8db; }
 #edit-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #edit-menu button:hover:not(:disabled) { background: #e1eff6; }
 
+/* Drainage menu (trace the drainage area, land cover), matching the Measure and Export menus. */
+.document-actions #drainage-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
+.document-actions #drainage-button:hover:not(:disabled), .document-actions:has(#drainage-menu:popover-open) #drainage-button { background: #e1eff6; }
+#drainage-menu { position: fixed; inset: 35px auto auto 287px; margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#drainage-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
+#drainage-menu button:hover, #drainage-menu button[aria-checked="true"] { background: #e1eff6; }
+
 /* Culvert menu, matching the Measure and Export menus. */
 .document-actions #culvert-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
 .document-actions #culvert-button:hover:not(:disabled), .document-actions:has(#culvert-menu:popover-open) #culvert-button { background: #e1eff6; }
-#culvert-menu { position: fixed; inset: 35px auto auto 287px; margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#culvert-menu { position: fixed; inset: 35px auto auto 375px; margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
 #culvert-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #culvert-menu button:hover { background: #e1eff6; }
 #culvert-menu .hint { margin: 8px 12px; }
@@ -524,3 +531,15 @@ culvert-panel dialog.culvert-dialog[open] { display: flex; flex-direction: colum
 .culvert-message[data-kind="warning"] { color: #8a6100; }
 .culvert-content details { margin: 8px 0; font-size: 0.86rem; }
 @media (max-width: 640px) { .culvert-body { grid-template-columns: 1fr; } .culvert-steps ol { display: flex; overflow-x: auto; } .culvert-steps button { grid-template-columns: 22px auto 14px; } }
+land-cover-panel dialog.land-cover-dialog { position: fixed; inset: 46px auto auto 12px; margin: 0; z-index: 41; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 58px); padding: 0; display: none; overflow: hidden; }
+land-cover-panel dialog.land-cover-dialog[open] { display: flex; flex-direction: column; }
+.land-cover-content { flex: 1; }
+.land-cover-palette { align-items: center; }
+.land-cover-content label.culvert-compact { white-space: nowrap; }
+.land-cover-palette select { max-width: 260px; padding: 3px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font-size: 0.82rem; }
+.land-cover-swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid rgba(0, 0, 0, 0.35); border-radius: 3px; vertical-align: middle; }
+.land-cover-swatch[hidden] { display: none; }
+.land-cover-table select { width: 100%; }
+.land-cover-table td:nth-child(n+3), .land-cover-table th:nth-child(n+3) { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.land-cover-table tfoot th { background: #f2f6f8; }
+.culvert-content button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }

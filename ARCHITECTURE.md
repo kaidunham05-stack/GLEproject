@@ -305,17 +305,40 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   by both the interface and the report; `project.py` resolves the project
   folder, dataset status, saved inputs and safe output/rainfall paths;
   `figures.py` (matplotlib) and `report.py` (reportlab) write the PDF.
+- `aerial_viewer/culvert/landcover.py`: land cover as a raster of class codes
+  covering the drainage area in the map CRS (`LandCoverGrid`, at most 1.5 million
+  cells, never finer than 0.5 m). `recognize()` classifies RGBN bands; `paint()`,
+  `pick()` and `replace()` edit the grid; `polygons()` traces simplified display
+  polygons with `rasterio.features.shapes`; `summarize()` returns areas, C, CN and
+  the composite values from the reference tables. Keeping a raster means land cover
+  never overlaps and is always clipped to the drainage area.
+- `aerial_viewer/culvert_landcover.py`: reads the raw bands of overlapping catalog
+  images, decimated to about the grid resolution, and warps them onto the grid.
 - `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured
   area's extent with the tile renderer, so the report's site map does not depend
   on the browser view; the browser capture is only a fallback.
 - `aerial_viewer/culvert_routes.py`: `/api/culvert/options`, `/project` (GET
-  inspect, POST save), `/rational`, `/report` and `/output`. The report endpoint
+  inspect, POST save), `/landcover`, `/rational`, `/report` and `/output`.
+  `/landcover` is stateless: the browser sends the drainage polygon and the encoded
+  grid (zlib + base64) with each action (`recognize`, `paint`, `pick`, `replace`,
+  `summary`), and the server refuses a grid made for a different drainage area. The report endpoint
   recalculates from the posted inputs, so the PDF matches the screen.
 - `static/culvert-panel.js`: autonomous `<culvert-panel>` element owning the
   non-modal workflow window, drafts and listeners. Configure `request`,
   `mapState` (current measurement, last clicked point, CRS) and `captureMap`
   (`ImageMap.capture()`: raster + saved vectors, without temporary overlays).
   `static/culvert-units.js` mirrors display-unit conversions for unit toggles.
+  `setWatershed()`, `drainage()`, `folder()` and `applyLandCover()` are the
+  entry points for the Drainage menu and the land cover window.
+- `static/land-cover-panel.js`: autonomous `<land-cover-panel>` window. Ports:
+  `request`, `folder`, `drainage`, `showLandCover` (map overlay), `startTool` /
+  `stopTool` (DrawingTools "paint" mode), `traceDrainage` and `useInWorkflow`.
+  `wantsPoint()`/`pickAt()` let viewer.js route a plain map click to Click patches.
+  Pure row helpers are in `static/land-cover-rows.js`.
+- `static/drawing-tools.js` adds the `trace` (drainage area) and `paint` (land
+  cover) polygon tools; both close with Enter or the first vertex and call
+  `onPolygon(type, points, crs)`. `ImageMap.landCover` draws the polygons under
+  the dashed drainage outline.
 - The project folder defaults to the application folder (`data/`, `reference/`,
   `output/`), or `sample-project/` until `data/rainfall/` exists. A project's own
   `reference/` folder overrides the application's.
@@ -325,4 +348,6 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   form suggested in `requirements/Miscellaneous.md` §6, because the workflow is not
   yet tied to document features (polygons are a later phase).
 - Tests: `tests/test_culvert.py` (hand-computed equations, worked example, API,
-  path guards) and `tests/culvert-units.test.mjs`.
+  path guards), `tests/test_land_cover.py` (recognition on synthetic RGBN images,
+  editing, composite CN, API), `tests/culvert-units.test.mjs`,
+  `tests/land-cover-rows.test.mjs` and the trace test in `tests/drawing-tools.test.mjs`.

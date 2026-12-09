@@ -2,6 +2,7 @@ import "./feature-editor.js";
 import "./application-menu.js";
 import "./selection-properties.js";
 import "./culvert-panel.js";
+import "./land-cover-panel.js";
 
 /**
  * Connect the catalog, floating controls, saved view, and coordinate clipboard.
@@ -89,7 +90,7 @@ const viewer = new ImageMap(elements.map, {
     showFeatureSelection: () => !elements["image-panel"].hidden && !elements["image-panel-content"].hidden,
 });
 
-const tools = new DrawingTools({viewer, elements, mapInfo: () => mapInfo, groupId: () => activeGroupId, features: () => featureController, available: () => !busy && libraryReady && Boolean(mapInfo) && groups.length > 0, showPoint, units: UNITS});
+const tools = new DrawingTools({viewer, elements, mapInfo: () => mapInfo, groupId: () => activeGroupId, features: () => featureController, available: () => !busy && libraryReady && Boolean(mapInfo) && groups.length > 0, showPoint, units: UNITS, onPolygon: handleDrawnPolygon});
 
 function fitViewport() {
 
@@ -170,7 +171,32 @@ function showPoint(point) {
 }
 
 function stopMeasurement() { tools.deactivate(); }
-function handleMapPoint(point) { tools.handlePoint(point); }
+function handleMapPoint(point) {
+
+    const landCover = elements["land-cover-panel"];
+    const pickingLandCover = point && tools.mode === "none" && landCover.wantsPoint();
+
+    if (pickingLandCover) return landCover.pickAt(point);
+
+    tools.handlePoint(point);
+
+}
+
+/**
+ * A traced drainage area goes to the culvert workflow; a painted polygon to the land cover window.
+ */
+function handleDrawnPolygon(type, polygon, crs) {
+
+    const landCover = elements["land-cover-panel"];
+
+    if (type === "paint") return landCover.paintPolygon(polygon, crs);
+
+    elements["culvert-panel"].setWatershed(polygon, crs, mapInfo?.crs.units ?? null);
+    landCover.open();
+    const acres = elements["culvert-panel"].drainage()?.acres;
+    elements["last-point"].textContent = `Drainage area traced${acres ? ` · ${acres.toFixed(2)} ac` : ""} · Press Recognize land cover in the Land cover window`;
+
+}
 function finishPolyline() { return tools.finishPolyline(); }
 
 async function copyPoint() {
@@ -267,6 +293,7 @@ function syncMap() {
     elements["measure-button"].disabled = !libraryReady || !hasLayers;
     elements["add-button"].disabled = !libraryReady || !mapInfo || !groups.length;
     elements["culvert-button"].disabled = !libraryReady;
+    elements["drainage-button"].disabled = !libraryReady || !hasLayers;
     elements.stage.classList.toggle("ready", hasLayers);
     viewer.setLayers(hasLayers ? mapInfo : null, rendered);
     featureController?.syncGroups();
@@ -1417,6 +1444,7 @@ elements["culvert-panel"].configure({
         viewer.redraw();
 
     },
+    showLandCover: showLandCover,
     captureMap: () => {
 
         const capture = mapInfo ? viewer.capture() : null;
@@ -1425,6 +1453,35 @@ elements["culvert-panel"].configure({
 
     },
 });
+function showLandCover(landCover) {
+
+    viewer.landCover = landCover?.polygons?.length ? {visible: true, ...landCover} : null;
+    viewer.redraw();
+
+}
+
+elements["land-cover-panel"].configure({
+    request: apiRequest,
+    folder: () => elements["culvert-panel"].folder(),
+    drainage: () => elements["culvert-panel"].drainage(),
+    showLandCover,
+    startTool: (type, label) => tools.activate(type, label),
+    stopTool: () => { if (tools.mode !== "none") tools.deactivate(); },
+    traceDrainage: () => tools.activate("trace"),
+    useInWorkflow: async (landCover) => {
+
+        await elements["culvert-panel"].open();
+        elements["culvert-panel"].applyLandCover(landCover);
+
+    },
+});
+elements["open-land-cover"].addEventListener("click", () => {
+
+    elements["drainage-menu"].hidePopover();
+    elements["land-cover-panel"].open();
+
+});
+elements["culvert-panel"].addEventListener("open-land-cover", () => elements["land-cover-panel"].open());
 elements["open-culvert-design"].addEventListener("click", () => {
 
     elements["culvert-menu"].hidePopover();

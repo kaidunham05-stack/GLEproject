@@ -13,7 +13,8 @@ import matplotlib
 matplotlib.use("Agg")
 
 from matplotlib import pyplot
-from matplotlib.patches import FancyArrow, Polygon, Rectangle
+from matplotlib.patches import FancyArrow, Patch, PathPatch, Polygon, Rectangle
+from matplotlib.path import Path
 from matplotlib.ticker import FormatStrFormatter, NullFormatter
 import numpy
 from PIL import Image
@@ -212,6 +213,83 @@ def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system,
     draw_north_arrow(axes, extent)
 
     if handles: axes.legend(handles=handles, loc="upper left", fontsize=7, framealpha=0.9, edgecolor="black")
+
+    return figure_png(figure)
+
+
+def ring_path(rings):
+    """
+    One matplotlib path for a polygon with holes (even–odd fill).
+    """
+
+    vertices = []
+    codes = []
+
+    for ring in rings:
+
+        if len(ring) < 3: continue
+
+        vertices.extend([*ring, ring[0]])
+        codes.extend([Path.MOVETO, *[Path.LINETO] * (len(ring) - 1), Path.CLOSEPOLY])
+
+    return Path(vertices, codes) if vertices else None
+
+
+def land_cover_map(polygon, land_cover, map_image, map_extent, crs_text):
+    """
+    Imagery with the land cover polygons in their fixed colors, the drainage area outline and a legend.
+
+    Hatching is added per land cover so the map stays readable in black and white.
+    """
+
+    if not polygon or not land_cover or not land_cover.get("polygons"): return None
+
+    extent = site_extent(polygon, None, padding=0.08)
+    west, south, east, north = extent
+    figure, axes = pyplot.subplots(figsize=(7.0, 6.0))
+
+    if map_image and map_extent:
+
+        with Image.open(BytesIO(map_image)) as picture:
+
+            pixels = numpy.asarray(picture.convert("L"))
+
+        image_west, image_south, image_east, image_north = map_extent
+        axes.imshow(pixels, cmap="gray", extent=[image_west, image_east, image_south, image_north], origin="upper", interpolation="bilinear", zorder=1, alpha=0.7)
+
+    names = list(dict.fromkeys(item["landCover"] for item in land_cover["polygons"]))
+    hatches = ["", "///", "...", "xx", "\\\\", "++", "oo", "--"]
+    legend = []
+
+    for index, name in enumerate(names):
+
+        color = next(item["color"] for item in land_cover["polygons"] if item["landCover"] == name)
+        hatch = hatches[index % len(hatches)]
+
+        for item in land_cover["polygons"]:
+
+            if item["landCover"] != name: continue
+
+            path = ring_path(item["rings"])
+
+            if path is None: continue
+
+            axes.add_patch(PathPatch(path, facecolor=color, edgecolor="white", linewidth=0.3, alpha=0.8, hatch=hatch, zorder=2))
+
+        legend.append(Patch(facecolor=color, edgecolor="black", hatch=hatch, label=name or "Unassigned"))
+
+    boundary = Polygon(polygon, closed=True, fill=False, edgecolor="black", linewidth=1.6, linestyle="--", zorder=4)
+    axes.add_patch(boundary)
+    legend.append(Patch(facecolor="none", edgecolor="black", linestyle="--", label="Drainage area"))
+    axes.set_xlim(west, east)
+    axes.set_ylim(south, north)
+    axes.set_aspect("equal")
+    axes.tick_params(labelsize=6)
+    axes.ticklabel_format(useOffset=False, style="plain")
+    axes.set_xlabel(f"X ({crs_text})", fontsize=7)
+    axes.set_ylabel(f"Y ({crs_text})", fontsize=7)
+    draw_north_arrow(axes, extent)
+    axes.legend(handles=legend, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=2, fontsize=7, framealpha=1, edgecolor="black")
 
     return figure_png(figure)
 

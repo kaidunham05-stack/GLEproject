@@ -349,8 +349,9 @@ when needed. [GDAL GeoTIFF georeferencing](https://gdal.org/en/stable/drivers/ra
 **Culvert → Peak flow, culvert size & report…** opens a movable workflow
 window beside the map. It implements the rainfall, time of concentration,
 Rational Method and PDF report phases of `requirements/` (Miscellaneous.md §3,
-phases 2, 3, 4 and 6) and FHWA HDS-5 culvert sizing. Polygon features, DEM, soil
-maps and the NRCS method are not built yet.
+phases 2, 3, 4 and 6) and FHWA HDS-5 culvert sizing. The **Drainage** menu traces
+the drainage area and recognizes its land cover (see below). Polygon features stored
+in documents, DEM, soil maps and the NRCS peak flow method are not built yet.
 
 Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalculation):
 
@@ -358,7 +359,8 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    `sample-project` until `data/rainfall/` exists), US/SI units (toggling converts
    typed values) and road class from `reference/criteria/design_criteria.csv`.
    The checklist shows each dataset and reference table as Loaded or Missing.
-2. **Drainage area** – draw the watershed with **Measure → Area**, then press
+2. **Drainage area** – trace the watershed with **Drainage → Trace drainage area**
+   (it is captured automatically), or draw it with **Measure → Area** and press
    **Use measured area** before Esc. A plain left-click on the crossing followed by
    **Use last clicked point as culvert** sets the outlet. Or enter the area.
    Use a projected CRS (EPSG:7599 for Dane County); Web Mercator is flagged.
@@ -366,6 +368,8 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    `reference/hydrology/runoff_coefficients.csv`; edited values are reported.
    Rural rows list C by soil type. **Use traced** sets a row's percent from a
    **Measure → Area** outline, or a flow segment's length from **Measure → Distance**.
+   **Recognize land cover…** opens the Land cover window, which fills this table.
+   The hydrologic soil group sets the curve numbers (composite CN).
 4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2, 100 ft
    default limit), shallow concentrated (paved/unpaved) and channel (Manning n,
    hydraulic radius). Minimum 5 min; optional override with a reason.
@@ -400,6 +404,43 @@ reference rows, assumptions, data sources and references, with "Page X of Y",
 the date and "Prepared by" in the footer. Values are rounded as in Outputs.md §4
 for display only. The report is recalculated from the same inputs as the screen.
 
+### Drainage area and land cover
+
+**Drainage → Trace drainage area** (Alt+Shift+W): click around the area that
+drains to the culvert. The status bar shows the area in acres from the third
+click. Press Enter or click the first vertex to close; Esc cancels. The polygon
+becomes the culvert workflow's drainage area and the **Land cover** window opens.
+
+**Drainage → Land cover…** (Alt+Shift+C):
+
+1. Choose the **soil group** (A–D). No soils data is loaded yet, so one hydrologic
+   soil group is used for the whole drainage area.
+2. **Recognize land cover** reads the red, green, blue and near-infrared bands of
+   the catalog imagery inside the drainage area and classifies each cell as
+   pavement/roof, grass, trees, bare ground or water (near-infrared vegetation
+   index, canopy texture and colour, tuned on the 2024 Dane County RGBN imagery).
+   Patches smaller than about 40 m² are merged into their neighbours, and water
+   needs at least an acre so building shadows are not called water. Each class
+   gets the default land cover in `reference/hydrology/land_cover_recognition.csv`.
+   The result is drawn on the map as colour-coded polygons, one fixed colour per land cover.
+3. Fix it: pick a land cover in the palette, then **Draw polygon** (outline an
+   area; Enter or click the first vertex; repeats until Esc) or **Click patches**
+   (each click changes one connected patch). Polygons are clipped to the drainage
+   area and a newer polygon replaces older land cover where they overlap. The
+   dropdown on a table row changes that land cover everywhere.
+4. The table lists each land cover's area (ac), percent, C and CN, with the
+   area-weighted composite C and CN. Water, and any land cover without a C or CN
+   in the reference tables, is listed so you can reassign it; values are never estimated.
+5. **Use in culvert workflow** fills step 3 with the land covers and percentages
+   and sets the soil group. The PDF then includes a land cover map and a CN column.
+
+Recognition is a suggestion. The March 2024 imagery is leaf-off, so trees are
+under-detected, and roofs are recognized as pavement (both CN 98; retag roofs as
+**Roofs** for their HEC-22 C). Check the result against the imagery. The land cover
+grid lives in the browser while the window is open; the polygons, rows and soil
+group are saved with the project. Without a near-infrared band only grass and
+impervious cover are separated.
+
 ### Rainfall and reference data
 
 - `data/rainfall/intensity_in_per_hr.csv` and `data/rainfall/depth_in.csv`:
@@ -413,6 +454,11 @@ for display only. The report is recalculated from the same inputs as the screen.
   FHWA HEC-22 Tables 3-1 and 3-2 (C is the midpoint of each range; confirm or
   replace with WisDOT FDM Chapter 13 values). The design criteria cite
   WisDOT FDM 13-10 and 13-15. A `PLACEHOLDER` row is flagged and blocks sizing.
+- `reference/hydrology/curve_numbers.csv`: CN by hydrologic soil group A–D,
+  transcribed from TR-55 Tables 2-2a to 2-2c, one row per land cover name in the
+  runoff coefficient table (the urban HEC-22 categories are matched to TR-55 rows
+  by the team; confirm). `land_cover_recognition.csv` holds the team's default land
+  cover for each recognized class.
 - `reference/culverts/`: HDS-5 Table A.1 inlet constants, WisDOT entrance loss
   coefficients, and standard sizes with Manning's n. Tests compare the results
   with the worked examples in WisDOT FDM 13-15-10.3.

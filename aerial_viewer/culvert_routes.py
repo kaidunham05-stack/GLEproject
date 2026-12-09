@@ -18,12 +18,15 @@ from rasterio.errors import RasterioError
 
 from .culvert import TOOL_NAME, TOOL_VERSION
 from .culvert.design import SUPPORTED_RETURN_PERIODS, design_rational
-from .culvert.geometry import crs_label, site_extent, to_wgs84
+from .culvert.geometry import crs_label, projected_crs, site_extent, to_wgs84, validate_polygon
+from .culvert.landcover import LandCoverGrid, apply_recognition, drainage_grid, paint, pick, polygons, recognize, replace, summarize
 from .culvert.noaa import RainfallUnavailable, fetch_rainfall
 from .culvert.project import inspect_project, load_rainfall_tables, output_file, rainfall_path, reference_folder, resolve_project_folder, save_inputs
 from .culvert.reference import load_reference_tables
 from .culvert.time_of_concentration import SHEET_FLOW_ROUGHNESS
+from .culvert.units import crs_units_to_meters
 from .culvert_imagery import render_extent
+from .culvert_landcover import read_bands
 
 
 MAX_MAP_CAPTURE_BYTES = 20 * 1024 * 1024
@@ -103,7 +106,9 @@ def data_sources(app, folder, inputs):
     if manual: sources.append({"dataset": "Rainfall intensity", "source": f'Entered by user: {storm.get("intensityOverrideReason", "")}', "date": None})
 
     sources.append({"dataset": "Drainage area", "source": "Measured on the aerial imagery in the map CRS" if ((inputs or {}).get("watershed") or {}).get("source") == "measured" else "Entered by user", "date": None})
-    sources.append({"dataset": "Land cover", "source": "Area fractions typed or traced by user; runoff coefficients from the reference table or user", "date": None})
+    traced = bool(((inputs or {}).get("landCoverMap") or {}).get("polygons"))
+    land_cover_source = "Recognized from the aerial imagery and edited by user; C and CN from the reference tables" if traced else "Area fractions typed or traced by user; runoff coefficients from the reference table or user"
+    sources.append({"dataset": "Land cover", "source": land_cover_source, "date": None})
     reference_root = reference_folder(folder, app.config["CULVERT_APPLICATION_ROOT"])
 
     tables = sorted(path.relative_to(reference_root).as_posix() for path in reference_root.glob("*/*.csv"))
@@ -174,6 +179,73 @@ def site_coordinates(inputs):
     return latitude, longitude
 
 
+def land_cover_edit(app, reference, payload):
+    """
+    Recognize or edit the land cover grid of a drainage area and summarize it.
+
+    The browser keeps the encoded grid and sends it back with each edit, so the
+    server holds no state between requests.
+    """
+
+    drainage = payload.get("drainage") or {}
+    polygon = validate_polygon(drainage.get("polygon"))
+    definition = drainage.get("crs")
+
+    if not definition: raise ValueError("Trace the drainage area first (Drainage → Trace drainage area).")
+
+    meters_per_unit = crs_units_to_meters(projected_crs(definition).linear_units)
+    hsg = str(payload.get("hsg") or "B").upper()
+    action = payload.get("action")
+    name = str(payload.get("landCover") or "").strip()
+    messages = []
+    warnings = []
+    sources = []
+
+    if action == "recognize":
+
+        grid = drainage_grid(polygon, meters_per_unit)
+        bands, sources = read_bands(app.config["IMAGE_CATALOG"], definition, grid)
+        classes, warnings = recognize(bands, grid.inside, grid.cell * meters_per_unit)
+        apply_recognition(grid, classes, reference.recognition_defaults())
+        messages.append(f"Recognized land cover from {len(sources)} image{'s' if len(sources) != 1 else ''}. Check it against the imagery and fix any patches.")
+
+    else:
+
+        grid = LandCoverGrid.decode(payload.get("state"))
+        expected = drainage_grid(polygon, meters_per_unit)
+        stale = expected.codes.shape != grid.codes.shape or expected.transform != grid.transform
+
+        if stale: raise ValueError("The drainage area changed since the land cover was recognized. Recognize it again.")
+
+        if action in ("paint", "pick") and not name: raise ValueError("Choose a land cover type first.")
+
+        if action == "paint":
+
+            result = paint(grid, payload.get("ring") or [], name)
+
+            if result["trimmed"]: messages.append(f"The polygon was trimmed to the drainage area; {name} now covers the part inside it.")
+
+            else: messages.append(f"Painted {name}.")
+
+        elif action == "pick":
+
+            result = pick(grid, payload.get("point") or [], name)
+            messages.append(f"Changed a {result['previous'] or 'unassigned'} patch to {name}.")
+
+        elif action == "replace":
+
+            replace(grid, payload.get("previous"), name)
+            messages.append(f"Changed all {payload.get('previous') or 'unassigned'} cover to {name or 'unassigned'}.")
+
+        elif action != "summary":
+
+            raise ValueError("Unknown land cover action.")
+
+    summary = summarize(grid, reference, hsg, meters_per_unit)
+
+    return {"state": grid.encode(), "polygons": polygons(grid), "summary": summary, "messages": messages, "warnings": warnings, "images": sources, "cellSize": grid.cell * meters_per_unit}
+
+
 def register_culvert_routes(app, application_root):
 
     app.config["CULVERT_APPLICATION_ROOT"] = application_root
@@ -241,6 +313,14 @@ def register_culvert_routes(app, application_root):
             return jsonify(error=str(error)), 503
 
         return jsonify(files=names, latitude=latitude, longitude=longitude)
+
+    @app.post("/api/culvert/landcover")
+    def land_cover():
+
+        payload = json_payload()
+        reference = load_reference_tables(reference_folder(project_folder(payload), application_root))
+
+        return jsonify(land_cover_edit(app, reference, payload))
 
     @app.post("/api/culvert/rational")
     def rational_method():
