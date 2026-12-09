@@ -26,7 +26,7 @@ SAMPLE_PROJECT_FOLDER = Path("sample-project")
 SAVED_INPUTS_NAME = "culvert-project.json"
 DATASETS = [
     ("imagery", "Imagery", "images", "optional", "The document's image folder is used as the base map."),
-    ("elevation", "Elevation (DEM)", "data/elevation", "optional", "Not used yet; drainage area is measured on the map."),
+    ("elevation", "Elevation (DEM)", "data/elevation", "optional", "LiDAR ground for culvert inverts, road elevation, segment slopes and the drainage area's relief. Download elevation in step 7 or add DEM GeoTIFFs."),
     ("rainfall", "Rainfall (NOAA Atlas 14)", "data/rainfall", "required", "intensity_in_per_hr.csv and depth_in.csv, or enter the intensity manually."),
     ("soils", "Soils (SSURGO)", "data/soils", "optional", "Not used by the Rational Method."),
     ("flood", "Flood zones", "data/flood", "optional", "Not used yet."),

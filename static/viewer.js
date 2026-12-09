@@ -191,6 +191,15 @@ function handleDrawnPolygon(type, polygon, crs) {
 
     if (type === "paint") return landCover.paintPolygon(polygon, crs);
 
+    if (type === "culvert") {
+
+        const panel = elements["culvert-panel"];
+        panel.open().then(() => panel.setCulvertLine(polygon[0], polygon[1], crs));
+
+        return;
+
+    }
+
     elements["culvert-panel"].setWatershed(polygon, crs, mapInfo?.crs.units ?? null);
     landCover.open();
     const acres = elements["culvert-panel"].drainage()?.acres;
@@ -1445,6 +1454,12 @@ elements["culvert-panel"].configure({
 
     },
     showLandCover: showLandCover,
+    showCulvert: (line) => {
+
+        viewer.culvertLine = line ?? null;
+        viewer.redraw();
+
+    },
     captureMap: () => {
 
         const capture = mapInfo ? viewer.capture() : null;
@@ -1482,6 +1497,7 @@ elements["open-land-cover"].addEventListener("click", () => {
 
 });
 elements["culvert-panel"].addEventListener("open-land-cover", () => elements["land-cover-panel"].open());
+elements["culvert-panel"].addEventListener("place-culvert", () => tools.activate("culvert"));
 elements["open-culvert-design"].addEventListener("click", () => {
 
     elements["culvert-menu"].hidePopover();

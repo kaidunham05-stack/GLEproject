@@ -178,6 +178,9 @@
   come only from the reference CSVs (`curve_numbers.csv` from TR-55), and land cover
   without a listed value is reported, never estimated. Keep land cover clipped to
   the drainage area with no overlaps (the newer polygon wins).
+- Drainage → Place culvert (Alt+Shift+V) fills step 7 from LiDAR (WI DNR service,
+  Dane 2017 county LiDAR, NAVD88 ft). LiDAR-derived values stay marked "not
+  surveyed" and are stated as such in the report; never present them as surveyed.
 
 ## Rendering and data safeguards
 

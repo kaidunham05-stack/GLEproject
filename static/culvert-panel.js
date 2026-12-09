@@ -65,11 +65,13 @@ export class CulvertPanel extends HTMLElement {
     constructor() {
 
         super();
-        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}, showLandCover: () => {}};
+        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}, showLandCover: () => {}, showCulvert: () => {}};
         this.options = null;
         this.unitSystem = "US";
         this.watershed = {polygon: null, crs: null, crsUnits: null};
         this.landCoverMap = null;
+        this.culvertLine = null;
+        this.elevationSource = "";
         this.outlet = null;
         this.rainfallFiles = [];
         this.savedInputs = null;
@@ -78,6 +80,7 @@ export class CulvertPanel extends HTMLElement {
         this.step = 0;
         this.visited = new Set([0]);
         this.generation = 0;
+        this.elevationGeneration = 0;
 
     }
 
@@ -216,7 +219,9 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="6" hidden>
                 <h3>7 · Size the culvert (FHWA HDS-5)</h3>
-                <p class="hint">Enter the crossing. The tool tries standard sizes from smallest to largest and picks the first that passes.</p>
+                <p class="hint">Enter the crossing. The tool tries standard sizes from smallest to largest and picks the first that passes. <b>Place culvert on map</b> (Drainage → Place culvert, Alt+Shift+V): click the inlet, then the outlet, across the road. Length, slope, inlet invert and road elevation then fill in from the county LiDAR, downloaded for the site when needed.</p>
+                <div class="culvert-actions"><button type="button" data-action="place-culvert">Place culvert on map</button><button type="button" data-action="fill-elevations" title="Fill length, slope, inlet invert and road elevation again from the LiDAR along the placed culvert">Fill elevations from LiDAR</button></div>
+                <div data-role="elevation-readout" class="culvert-readout" hidden></div>
                 <div class="culvert-row">
                     <label>Culvert length (<span data-unit="length"></span>) <input name="culvert-length" inputmode="decimal" data-quantity="length" title="Barrel length from inlet to outlet"></label>
                     <label>Culvert slope (rise/run) <input name="culvert-slope" inputmode="decimal" placeholder="0.01 = 1%" title="Barrel slope as rise over run, e.g. 0.01 for 1%"></label>
@@ -443,7 +448,7 @@ export class CulvertPanel extends HTMLElement {
 
     collectCulvert() {
 
-        const culvert = {surveyed: this.field("culvert-surveyed").checked};
+        const culvert = {surveyed: this.field("culvert-surveyed").checked, elevationSource: this.elevationSource || null, line: this.culvertLine};
 
         for (const name of CULVERT_FIELDS) {
 
@@ -786,7 +791,7 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
-        outlet.textContent = this.outlet ? `Culvert location: X ${format(this.outlet.x, 2)}, Y ${format(this.outlet.y, 2)} (${this.outlet.crs})` : "No culvert location set.";
+        outlet.textContent = this.outlet ? `Culvert location: X ${format(this.outlet.x, 2)}, Y ${format(this.outlet.y, 2)} (${this.outlet.crs})${this.culvertLine ? " · outlet end of the placed culvert" : ""}` : "No culvert location set.";
 
     }
 
@@ -920,6 +925,110 @@ export class CulvertPanel extends HTMLElement {
         row.querySelector('[name="segmentLength"]').value = length.toFixed(0);
         this.markChanged();
         this.message(`Traced segment length: ${length.toFixed(0)} ${unitLabel("length", this.unitSystem)}.`);
+        const ends = [measurement.points[0], measurement.points.at(-1)].map((point) => [point[0], point[1]]);
+        this.sampleElevations(ends, state.crs).then(([start, end]) => {
+
+            const known = start !== null && end !== null && length > 0;
+
+            if (!known) return;
+
+            const slope = Math.abs(start - end) / length;
+            row.querySelector('[name="segmentSlope"]').value = slope.toFixed(4);
+            this.markChanged();
+            this.message(`Traced segment: ${length.toFixed(0)} ${unitLabel("length", this.unitSystem)}, slope ${(slope * 100).toFixed(2)}% from LiDAR (${start.toFixed(1)} to ${end.toFixed(1)} ${unitLabel("length", this.unitSystem)}).`);
+
+        });
+
+    }
+
+    /**
+     * Use a culvert drawn inlet → outlet: the outlet becomes the culvert location and
+     * the elevation fields fill in from the LiDAR.
+     */
+    async setCulvertLine(inlet, outlet, crs) {
+
+        this.culvertLine = {inlet: [inlet[0], inlet[1]], outlet: [outlet[0], outlet[1]], crs};
+        this.outlet = {x: outlet[0], y: outlet[1], crs};
+        this.ports.showCulvert(this.culvertLine);
+        this.markChanged();
+        this.showWatershed();
+        this.showStep(CULVERT_STEP);
+        await this.fillElevations();
+
+    }
+
+    async fillElevations() {
+
+        if (!this.culvertLine) return this.message("Place the culvert on the map first: click its inlet, then its outlet.", "warning");
+
+        const readout = this.query('[data-role="elevation-readout"]');
+        const generation = ++this.elevationGeneration;
+        readout.hidden = false;
+        readout.textContent = "Reading elevation along the culvert (downloading the county LiDAR for this site if needed)…";
+        this.message("Reading LiDAR elevation…");
+
+        try {
+
+            const inputs = this.inputs();
+            const body = {folder: inputs.folder, inputs, ...this.culvertLine, unitSystem: this.unitSystem, download: true};
+            const result = await this.ports.request("/api/culvert/elevation/culvert", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+
+            if (generation !== this.elevationGeneration) return;
+
+            this.field("culvert-length").value = Number(result.length.toFixed(1));
+            this.field("culvert-slope").value = result.slope.toFixed(4);
+            this.field("culvert-inletInvert").value = Number(result.inletInvert.toFixed(2));
+            this.field("culvert-roadElevation").value = Number(result.roadElevation.toFixed(2));
+            this.field("culvert-surveyed").checked = false;
+            this.elevationSource = result.source;
+            const units = result.units;
+            const crest = result.crestStation === null ? "" : ` at ${format(result.crestStation, 0)} ${units} from the inlet`;
+            readout.replaceChildren();
+            const summary = document.createElement("p");
+            summary.textContent = `From LiDAR: ground ${format(result.inletInvert, 2)} ${units} at the inlet, ${format(result.outletInvert, 2)} ${units} at the outlet, road ${format(result.roadElevation, 2)} ${units}${crest}; length ${format(result.length, 1)} ${units}, slope ${(result.slope * 100).toFixed(2)}%. Source: ${result.source}. Not surveyed: check the inverts in the field.`;
+            readout.append(summary);
+
+            for (const text of result.warnings) {
+
+                const warning = document.createElement("p");
+                warning.className = "culvert-warning";
+                warning.textContent = text;
+                readout.append(warning);
+
+            }
+
+            this.markChanged();
+            this.message(result.downloaded ? `Downloaded the county LiDAR for this site (${result.downloaded}) and filled the culvert elevations.` : "Filled the culvert elevations from the LiDAR.", result.warnings.length ? "warning" : "");
+
+        } catch (error) {
+
+            if (generation !== this.elevationGeneration) return;
+
+            readout.textContent = explainError(error);
+            this.message(explainError(error), "error");
+
+        }
+
+    }
+
+    /**
+     * Ground elevations at map points from the project's DEM, in display units (null where none).
+     */
+    async sampleElevations(points, crs) {
+
+        const body = {folder: this.folder(), points, crs, unitSystem: this.unitSystem};
+
+        try {
+
+            const result = await this.ports.request("/api/culvert/elevation/sample", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+
+            return result.elevations;
+
+        } catch {
+
+            return points.map(() => null);
+
+        }
 
     }
 
@@ -1018,6 +1127,9 @@ export class CulvertPanel extends HTMLElement {
         }
 
         this.outlet = inputs.outlet ?? null;
+        this.culvertLine = inputs.culvert?.line ?? null;
+        this.elevationSource = inputs.culvert?.elevationSource ?? "";
+        this.ports.showCulvert(this.culvertLine);
         const watershed = inputs.watershed ?? {};
         this.watershed = {polygon: watershed.polygon ?? null, crs: watershed.crs ?? null, crsUnits: null};
         this.ports.showWatershed(this.watershed.polygon, this.watershed.crs);
@@ -1105,6 +1217,8 @@ export class CulvertPanel extends HTMLElement {
             inspect: () => this.inspect(),
             "load-saved": () => { this.loadInputs(this.savedInputs); this.message("Saved inputs loaded."); },
             "use-measured": () => this.useMeasured(),
+            "place-culvert": () => this.dispatchEvent(new CustomEvent("place-culvert", {bubbles: true})),
+            "fill-elevations": () => this.fillElevations(),
             "open-land-cover": () => this.dispatchEvent(new CustomEvent("open-land-cover", {bubbles: true})),
             "use-point": () => this.usePoint(),
             "add-land-cover": () => { this.addLandCoverRow({key: this.options.runoffCoefficients[0]?.key, percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },

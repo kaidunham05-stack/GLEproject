@@ -314,11 +314,21 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   never overlaps and is always clipped to the drainage area.
 - `aerial_viewer/culvert_landcover.py`: reads the raw bands of overlapping catalog
   images, decimated to about the grid resolution, and warps them onto the grid.
+- `aerial_viewer/culvert/elevation.py`: `ElevationModel` reads DEM GeoTIFFs in
+  the project's and the application's `data/elevation/` (vertical units, datum and
+  source from a `.json` sidecar), samples ground bilinearly in metres, and gives
+  profiles and polygon statistics; `culvert_elevations()` derives length, slope,
+  end grounds and road crest for a culvert line. `dnr_elevation.py` downloads a site
+  box from the WI DNR LiDAR `exportImage` service (EPSG:7599, float32, -9999 no data)
+  and rewrites it with an explicit CRS.
 - `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured
   area's extent with the tile renderer, so the report's site map does not depend
   on the browser view; the browser capture is only a fallback.
 - `aerial_viewer/culvert_routes.py`: `/api/culvert/options`, `/project` (GET
-  inspect, POST save), `/landcover`, `/rational`, `/report` and `/output`.
+  inspect, POST save), `/landcover`, `/elevation/download`, `/elevation/culvert`
+  (downloads first when asked and nothing covers the culvert), `/elevation/sample`,
+  `/rational`, `/report` and `/output`. `/rational` and `/report` pass the
+  elevation model to `design_rational()` for the drainage area's relief.
   `/landcover` is stateless: the browser sends the drainage polygon and the encoded
   grid (zlib + base64) with each action (`recognize`, `paint`, `pick`, `replace`,
   `summary`), and the server refuses a grid made for a different drainage area. The report endpoint
@@ -338,7 +348,9 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
 - `static/drawing-tools.js` adds the `trace` (drainage area) and `paint` (land
   cover) polygon tools; both close with Enter or the first vertex and call
   `onPolygon(type, points, crs)`. `ImageMap.landCover` draws the polygons under
-  the dashed drainage outline.
+  the dashed drainage outline. The `culvert` tool takes two clicks (inlet, outlet)
+  and calls `onPolygon("culvert", …)`; `CulvertPanel.setCulvertLine()` stores the
+  line, sets the outlet and fills step 7, and `ImageMap.culvertLine` draws it.
 - The project folder defaults to the application folder (`data/`, `reference/`,
   `output/`), or `sample-project/` until `data/rainfall/` exists. A project's own
   `reference/` folder overrides the application's.
@@ -350,4 +362,6 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
 - Tests: `tests/test_culvert.py` (hand-computed equations, worked example, API,
   path guards), `tests/test_land_cover.py` (recognition on synthetic RGBN images,
   editing, composite CN, API), `tests/culvert-units.test.mjs`,
-  `tests/land-cover-rows.test.mjs` and the trace test in `tests/drawing-tools.test.mjs`.
+  `tests/test_elevation.py` (DEM sampling, culvert elevations, DNR download with a
+  stand-in service, API), `tests/land-cover-rows.test.mjs` and the trace and culvert
+  tests in `tests/drawing-tools.test.mjs`.

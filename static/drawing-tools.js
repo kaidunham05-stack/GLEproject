@@ -4,7 +4,7 @@
 import {Measurement, polygonArea} from "./measurements.js";
 
 // Menu item and parent menu of each tool; "paint" is started by the land cover window.
-const TOOL_BUTTONS = {distance: ["measure-distance", "measure-menu"], area: ["measure-area", "measure-menu"], radius: ["measure-radius", "measure-menu"], point: ["add-point", "add-menu"], polyline: ["add-polyline", "add-menu"], trace: ["trace-drainage", "drainage-menu"], paint: [null, null]};
+const TOOL_BUTTONS = {distance: ["measure-distance", "measure-menu"], area: ["measure-area", "measure-menu"], radius: ["measure-radius", "measure-menu"], point: ["add-point", "add-menu"], polyline: ["add-polyline", "add-menu"], trace: ["trace-drainage", "drainage-menu"], culvert: ["place-culvert", "drainage-menu"], paint: [null, null]};
 // Tools that draw a closed polygon and hand it to `onPolygon` when it closes.
 const POLYGON_TOOLS = new Set(["trace", "paint"]);
 const SQUARE_METERS_PER_ACRE = 4046.8564224;
@@ -99,12 +99,13 @@ export class DrawingTools {
         this.mode = type;
         this.paintLabel = label;
         this.viewer.addingPoint = adding;
-        this.measurement = adding ? null : new Measurement(POLYGON_TOOLS.has(type) ? "area" : type);
+        const measurementType = POLYGON_TOOLS.has(type) ? "area" : type === "culvert" ? "distance" : type;
+        this.measurement = adding ? null : new Measurement(measurementType);
         this.viewer.measurement = this.measurement;
 
         if (id) this.elements[id]?.setAttribute("aria-checked", "true");
 
-        const instructions = {point: "Add Point · Click to add points to the selected layer", polyline: "Add Polyline · Click vertices · Enter saves the polyline · Esc cancels the draft", distance: "Distance · Click successive points for cumulative distance", area: "Area · Click polygon vertices; the outline closes automatically. Click the first vertex to finish", radius: "Radius · Click three points on the circle", trace: "Trace drainage area · Click around the area that drains to the culvert · Click the first vertex or press Enter to close", paint: `Land cover · Outline ${label || "the land cover"} · Click the first vertex or press Enter to close`};
+        const instructions = {point: "Add Point · Click to add points to the selected layer", polyline: "Add Polyline · Click vertices · Enter saves the polyline · Esc cancels the draft", distance: "Distance · Click successive points for cumulative distance", area: "Area · Click polygon vertices; the outline closes automatically. Click the first vertex to finish", radius: "Radius · Click three points on the circle", trace: "Trace drainage area · Click around the area that drains to the culvert · Click the first vertex or press Enter to close", culvert: "Place culvert · Click the inlet (upstream end), then the outlet across the road", paint: `Land cover · Outline ${label || "the land cover"} · Click the first vertex or press Enter to close`};
         this.status(`${instructions[type]} · Esc to stop`);
         this.elements.map.focus();
 
@@ -170,6 +171,21 @@ export class DrawingTools {
 
             this.viewer.polylineDraft.push([...point]);
             this.status(`Polyline · ${this.viewer.polylineDraft.length} vertices · Enter to finish · Esc to cancel draft and stop`);
+
+        } else if (this.mode === "culvert") {
+
+            const message = this.measurement.add(point);
+            const placed = this.measurement.points.length >= 2;
+
+            if (!placed) return this.status(`Place culvert · Inlet set · Now click the outlet across the road${message ? ` · ${message}` : ""} · Esc to stop`);
+
+            const [inlet, outlet] = this.measurement.points.map((vertex) => [vertex[0], vertex[1]]);
+            const crs = this.mapInfo().definition;
+            this.deactivate();
+            this.status("Culvert placed (inlet → outlet) · Elevations fill in step 7 of the culvert workflow");
+            this.onPolygon("culvert", [inlet, outlet], crs);
+
+            return;
 
         } else if (POLYGON_TOOLS.has(this.mode)) {
 

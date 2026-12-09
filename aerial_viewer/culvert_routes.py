@@ -18,13 +18,15 @@ from rasterio.errors import RasterioError
 
 from .culvert import TOOL_NAME, TOOL_VERSION
 from .culvert.design import SUPPORTED_RETURN_PERIODS, design_rational
+from .culvert.dnr_elevation import ElevationUnavailable, fetch_elevation
+from .culvert.elevation import ELEVATION_FOLDER, ElevationModel, culvert_elevations
 from .culvert.geometry import crs_label, projected_crs, site_extent, to_wgs84, validate_polygon
 from .culvert.landcover import LandCoverGrid, apply_recognition, drainage_grid, paint, pick, polygons, recognize, replace, summarize
 from .culvert.noaa import RainfallUnavailable, fetch_rainfall
 from .culvert.project import inspect_project, load_rainfall_tables, output_file, rainfall_path, reference_folder, resolve_project_folder, save_inputs
 from .culvert.reference import load_reference_tables
 from .culvert.time_of_concentration import SHEET_FLOW_ROUGHNESS
-from .culvert.units import crs_units_to_meters
+from .culvert.units import DisplayUnits, crs_units_to_meters, normalize_unit_system
 from .culvert_imagery import render_extent
 from .culvert_landcover import read_bands
 
@@ -246,6 +248,33 @@ def land_cover_edit(app, reference, payload):
     return {"state": grid.encode(), "polygons": polygons(grid), "summary": summary, "messages": messages, "warnings": warnings, "images": sources, "cellSize": grid.cell * meters_per_unit}
 
 
+def map_point(value, name):
+
+    valid = isinstance(value, (list, tuple)) and len(value) >= 2 and all(isinstance(number, (int, float)) and not isinstance(number, bool) for number in value[:2])
+
+    if not valid: raise ValueError(f"The {name} needs map X and Y coordinates.")
+
+    return [float(value[0]), float(value[1])]
+
+
+def elevation_extent(inputs, extra_points=()):
+    """
+    Box around the drainage area, culvert and any extra points, padded so ditches and the road fit.
+    """
+
+    watershed = inputs.get("watershed") or {}
+    outlet = inputs.get("outlet") or {}
+    points = [point[:2] for point in watershed.get("polygon") or []]
+
+    if outlet.get("x") is not None: points.append([outlet["x"], outlet["y"]])
+
+    points.extend(extra_points)
+
+    if not points: raise ValueError("Trace the drainage area or place the culvert first, so the tool knows where to get elevation.")
+
+    return site_extent(points, None, padding=0.1)
+
+
 def register_culvert_routes(app, application_root):
 
     app.config["CULVERT_APPLICATION_ROOT"] = application_root
@@ -271,7 +300,9 @@ def register_culvert_routes(app, application_root):
         intensity, depth = load_rainfall_tables(folder, inputs.get("storm"))
         reference = load_reference_tables(reference_folder(folder, application_root))
 
-        return folder, inputs, design_rational(inputs, intensity, reference, depth)
+        elevation = ElevationModel(elevation_folders(payload))
+
+        return folder, inputs, design_rational(inputs, intensity, reference, depth, elevation)
 
     @app.get("/api/culvert/options")
     def culvert_options():
@@ -313,6 +344,110 @@ def register_culvert_routes(app, application_root):
             return jsonify(error=str(error)), 503
 
         return jsonify(files=names, latitude=latitude, longitude=longitude)
+
+    def elevation_folders(payload):
+        """
+        The project's elevation folder first, then the application's (where downloads go when no folder is set).
+        """
+
+        folders = [project_folder(payload) / ELEVATION_FOLDER, Path(application_root) / ELEVATION_FOLDER]
+
+        return list(dict.fromkeys(folders))
+
+    def download_folder(payload):
+
+        # A blank folder means the application folder, so the shipped sample stays unchanged.
+        return project_folder(payload) if str(payload.get("folder") or "").strip() else Path(application_root)
+
+    @app.post("/api/culvert/elevation/download")
+    def download_elevation():
+
+        payload = json_payload()
+        crs = (payload.get("inputs") or {}).get("watershed", {}).get("crs") or payload.get("crs")
+
+        if not crs: raise ValueError("Trace the drainage area or place the culvert first.")
+
+        extra = [map_point(point, "point") for point in payload.get("points") or []]
+        extent = elevation_extent(payload.get("inputs") or {}, extra)
+
+        try:
+
+            name = fetch_elevation(download_folder(payload), extent, crs)
+
+        except ElevationUnavailable as error:
+
+            return jsonify(error=str(error)), 503
+
+        return jsonify(file=name)
+
+    @app.post("/api/culvert/elevation/culvert")
+    def culvert_from_elevation():
+        """
+        Length, slope, inlet invert and road elevation for a culvert drawn inlet → outlet.
+
+        With ``download`` set, the DEM for the site is downloaded first when no tile covers both ends.
+        """
+
+        payload = json_payload()
+        inlet = map_point(payload.get("inlet"), "culvert inlet")
+        outlet = map_point(payload.get("outlet"), "culvert outlet")
+        crs = payload.get("crs")
+
+        if not crs: raise ValueError("The culvert needs the map CRS.")
+
+        units = DisplayUnits(normalize_unit_system(payload.get("unitSystem")))
+        model = ElevationModel(elevation_folders(payload))
+        covered = all(value is not None for value in model.sample([inlet, outlet], crs))
+        downloaded = None
+
+        if not covered and payload.get("download"):
+
+            inputs = {**(payload.get("inputs") or {}), "outlet": {"x": outlet[0], "y": outlet[1], "crs": crs}}
+
+            try:
+
+                downloaded = fetch_elevation(download_folder(payload), elevation_extent(inputs, [inlet]), crs)
+
+            except ElevationUnavailable as error:
+
+                return jsonify(error=str(error)), 503
+
+            model = ElevationModel(elevation_folders(payload))
+
+        if not model: raise ValueError("No elevation data yet. Press Download elevation, or put DEM GeoTIFFs in data/elevation/.")
+
+        result = culvert_elevations(model, inlet, outlet, crs)
+        length = lambda value: None if value is None else units.from_si("length", value)
+        tile, _ = model.covering(*inlet, crs)
+
+        return jsonify(
+            length=length(result["length"]),
+            slope=result["slope"],
+            inletInvert=length(result["inletGround"]),
+            outletInvert=length(result["outletGround"]),
+            roadElevation=length(result["roadCrest"]),
+            crestStation=length(result["crestStation"]),
+            profile=[{"station": length(point["station"]), "elevation": length(point["elevation"])} for point in result["profile"]],
+            warnings=result["warnings"],
+            source=f"{tile.source} ({tile.datum})" if tile else "",
+            downloaded=downloaded,
+            units=units.label("length"),
+        )
+
+    @app.post("/api/culvert/elevation/sample")
+    def sample_elevation():
+
+        payload = json_payload()
+        crs = payload.get("crs")
+        points = [map_point(point, "point") for point in payload.get("points") or []]
+
+        if not crs or not points: raise ValueError("Send map points and their CRS.")
+
+        units = DisplayUnits(normalize_unit_system(payload.get("unitSystem")))
+        model = ElevationModel(elevation_folders(payload))
+        elevations = model.sample(points, crs)
+
+        return jsonify(elevations=[None if value is None else units.from_si("length", value) for value in elevations], units=units.label("length"), sources=model.sources())
 
     @app.post("/api/culvert/landcover")
     def land_cover():

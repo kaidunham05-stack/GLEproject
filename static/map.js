@@ -55,6 +55,7 @@ export class ImageMap {
         this.measurement = null;
         this.watershedOutline = null;
         this.landCover = null;
+        this.culvertLine = null;
         this.addingPoint = false;
         this.documentPoints = [];
         this.selectedPointIds = new Set();
@@ -479,6 +480,37 @@ export class ImageMap {
     }
 
     /**
+     * The placed culvert: a thick line from inlet to outlet with an arrow showing the flow direction.
+     */
+    drawCulvertLine(viewWest, viewNorth) {
+
+        const screen = (point) => [(point[0] - viewWest) / this.resolution, (viewNorth - point[1]) / this.resolution];
+        const [inlet, outlet] = [this.culvertLine.inlet, this.culvertLine.outlet].map(screen);
+        const angle = Math.atan2(outlet[1] - inlet[1], outlet[0] - inlet[0]);
+        const arrowLength = 12;
+        const context = this.context;
+        context.save();
+        context.lineCap = "round";
+
+        for (const [width, color] of [[7, "#ffffff"], [4, "#8a3b12"]]) {
+
+            context.lineWidth = width;
+            context.strokeStyle = color;
+            context.beginPath();
+            context.moveTo(...inlet);
+            context.lineTo(...outlet);
+            context.moveTo(outlet[0] - arrowLength * Math.cos(angle - 0.45), outlet[1] - arrowLength * Math.sin(angle - 0.45));
+            context.lineTo(...outlet);
+            context.lineTo(outlet[0] - arrowLength * Math.cos(angle + 0.45), outlet[1] - arrowLength * Math.sin(angle + 0.45));
+            context.stroke();
+
+        }
+
+        context.restore();
+
+    }
+
+    /**
      * Dashed outline of the drainage area captured by the culvert workflow.
      * Unlike a measurement it stays visible after Esc, so the report's area is clear.
      */
@@ -654,6 +686,10 @@ export class ImageMap {
         const showWatershed = this.watershedOutline && this.watershedOutline.crs === this.view?.definition;
 
         if (showWatershed) this.drawWatershedOutline(viewWest, viewNorth);
+
+        const showCulvert = this.culvertLine && this.culvertLine.crs === this.view?.definition;
+
+        if (showCulvert) this.drawCulvertLine(viewWest, viewNorth);
 
     }
 

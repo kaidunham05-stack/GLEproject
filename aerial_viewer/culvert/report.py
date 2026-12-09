@@ -304,6 +304,17 @@ def summary_section(design, produced, style):
     return story
 
 
+def elevation_row(watershed, units):
+
+    relief = watershed.get("elevation")
+
+    if not relief: return ["Elevation range", "Not available", "No elevation data (DEM) covers the drainage area"]
+
+    value = f'{fixed(relief["min"], 1)} to {fixed(relief["max"], 1)} {units["length"]} (relief {fixed(relief["relief"], 1)})'
+
+    return ["Elevation range", value, f'LiDAR ground: {relief["source"]}']
+
+
 def watershed_section(design, map_png, style):
 
     units = design["units"]
@@ -327,7 +338,7 @@ def watershed_section(design, map_png, style):
         ["Drainage area", f'{fixed(watershed["area"], 2)} {units["area"]}', watershed["areaSource"]],
         ["Longest flow path length", f'{fixed(watershed["flowLength"], 0)} {units["length"]}' if watershed["flowLength"] else "—", "Sum of flow-path segments (Section 4)"],
         ["Average flow path slope", f"{slope * 100:.2f}%" if slope is not None else "—", "Length-weighted segment slopes"],
-        ["Elevation range", "Not available", "No DEM is used in this version"],
+        elevation_row(watershed, units),
         ["Time of concentration", f'{tc["used"]:.1f} min', "NRCS TR-55 segmental method" if not tc["overridden"] else f'User override: {tc["overrideReason"]}'],
     ]
     story.append(KeepTogether([table_caption("Watershed characteristics", style), grid_table(rows, [1.8 * inch, 1.5 * inch, CONTENT_WIDTH - 3.3 * inch], style)]))

@@ -88,7 +88,7 @@ From the README:
 | Data | Status | Location |
 |---|---|---|
 | Dane County aerial imagery | Downloaded and loaded in the tool | `images/dane-county/` (set as `images/dane-county` in File → Settings) |
-| LiDAR elevation (DEM tiles) | **Not downloaded yet** | Goes in `data/elevation/` |
+| LiDAR elevation (DEM) | Downloaded per site by the tool from the WI DNR LiDAR service (Dane 2017, 1 m, NAVD88 ft) | `data/elevation/` |
 | NOAA Atlas 14 rainfall CSVs | Not downloaded yet | Goes in `data/rainfall/` |
 | SSURGO soils | Not downloaded yet | Goes in `data/soils/` |
 | FEMA flood zones (optional) | Not downloaded yet | Goes in `data/flood/` |
@@ -122,6 +122,10 @@ Done (Kai and Aden, 2026-12-08, branches `culvert-sizing` and `tracing-land-cove
   cover from the RGBN imagery as color-coded polygons, lets the user fix it, and
   computes composite C and CN (one soil group chosen by the user). The report has a
   land cover map and a CN column.
+
+- **Elevation** (2026-12-08, branch `elevation-dem`): Drainage → Place culvert fills
+  culvert length, slope, inlet invert and road elevation from LiDAR, downloading the
+  site's DEM automatically; segment slopes and the drainage area's relief also use it.
 
 Next, in order:
 

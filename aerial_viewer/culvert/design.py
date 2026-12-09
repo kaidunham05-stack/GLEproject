@@ -338,7 +338,40 @@ def culvert_result(culvert, peak, criteria, check_flows, units, reference):
         return {"error": str(error)}
 
 
-def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
+def watershed_relief(elevation, watershed, units, warnings):
+    """
+    Highest, lowest and mean ground in the drainage area from the DEM, in display units.
+    """
+
+    polygon = watershed.get("polygon")
+    definition = watershed.get("crs")
+
+    if not elevation or not polygon or not definition or len(polygon) < 3: return None
+
+    try:
+
+        statistics = elevation.polygon_statistics(polygon, definition)
+
+    except (ValueError, OSError) as error:
+
+        warnings.append(f"Drainage area elevation could not be read from the DEM: {error}")
+
+        return None
+
+    if statistics is None: return None
+
+    if statistics["coverage"] < 0.95: warnings.append(f"The elevation data covers only {statistics['coverage'] * 100:.0f}% of the drainage area; download elevation for the whole site.")
+
+    return {
+        "min": units.from_si("length", statistics["min"]),
+        "max": units.from_si("length", statistics["max"]),
+        "mean": units.from_si("length", statistics["mean"]),
+        "relief": units.from_si("length", statistics["max"] - statistics["min"]),
+        "source": f"{statistics['source']} ({statistics['datum']})",
+    }
+
+
+def design_rational(inputs, idf_table=None, reference=None, depth_table=None, elevation=None):
     """
     Return every value, step, warning and assumption of a Rational Method design.
 
@@ -434,6 +467,11 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "Pipe cover, wall thickness, structural strength, debris, ice and fish passage are not checked.",
         ])
 
+    culvert_input = inputs.get("culvert") or {}
+    elevation_source = str(culvert_input.get("elevationSource") or "").strip()
+
+    if elevation_source and not culvert_input.get("surveyed"): assumptions.append(f"Culvert length, slope, inlet invert and road elevation were estimated from LiDAR bare-earth ground ({elevation_source}): the inverts are the ground at each culvert end and the road elevation is the highest ground between them. Survey them before final design.")
+
     if curve_numbers["CN"] is not None: assumptions.append(f"Composite curve number CN = Σ(CNᵢ × Aᵢ) / ΣAᵢ for hydrologic soil group {curve_numbers['hsg']}, with CN from reference/hydrology/curve_numbers.csv (TR-55 Tables 2-2a to 2-2c). CN is reported for the NRCS method; the peak flow here uses the Rational Method.")
 
     if land_cover_map(inputs.get("landCoverMap"), inputs.get("watershed") or {}): assumptions.append("Land cover was recognized automatically from the aerial imagery (vegetation index and texture) and then checked and edited by the user; it should be field-checked.")
@@ -512,6 +550,7 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None):
             "edges": edges,
             "perimeter": sum(edge["length"] for edge in edges) if edges else None,
             "flowLength": units.from_si("length", Tc.flow_length) if Tc.segments else None,
+            "elevation": watershed_relief(elevation, watershed_input, units, warnings),
             "averageSlope": Tc.average_slope,
         },
         "landCover": {"rows": land_cover, "C": C, "CN": curve_numbers["CN"], "hsg": curve_numbers["hsg"], "cnMissing": curve_numbers["missing"], "traced": land_cover_map(inputs.get("landCoverMap"), watershed_input)},

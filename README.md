@@ -350,8 +350,9 @@ when needed. [GDAL GeoTIFF georeferencing](https://gdal.org/en/stable/drivers/ra
 window beside the map. It implements the rainfall, time of concentration,
 Rational Method and PDF report phases of `requirements/` (Miscellaneous.md §3,
 phases 2, 3, 4 and 6) and FHWA HDS-5 culvert sizing. The **Drainage** menu traces
-the drainage area and recognizes its land cover (see below). Polygon features stored
-in documents, DEM, soil maps and the NRCS peak flow method are not built yet.
+the drainage area, recognizes its land cover and places the culvert, whose elevations
+come from the county LiDAR (see below). Polygon features stored in documents, soil
+maps and the NRCS peak flow method are not built yet.
 
 Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalculation):
 
@@ -380,7 +381,9 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    when it differs from the road class default), P2 and intensity override.
 6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
    Q = Ku·(Cf·C)·i·A with the substituted values and any warnings.
-7. **Culvert** – length, slope, inlet invert, road low point and (optional)
+7. **Culvert** – **Place culvert on map** (or Drainage → Place culvert) fills length,
+   slope, inlet invert and road elevation from LiDAR (see below). Then length, slope,
+   inlet invert, road low point and (optional)
    subgrade shoulder elevation, type (round concrete, round metal, concrete box),
    inlet, 1–6 barrels and tailwater (typed, or normal depth in the downstream
    channel). **Size Culvert** picks the smallest listed size that passes, or
@@ -440,6 +443,36 @@ under-detected, and roofs are recognized as pavement (both CN 98; retag roofs as
 grid lives in the browser while the window is open; the polygons, rows and soil
 group are saved with the project. Without a near-infrared band only grass and
 impervious cover are separated.
+
+### Elevation (LiDAR)
+
+**Drainage → Place culvert** (Alt+Shift+V): click the culvert inlet (upstream end),
+then the outlet across the road. The outlet becomes the culvert location and step 7
+fills in from bare-earth LiDAR along the line:
+
+- **Length** – horizontal distance from inlet to outlet.
+- **Inlet invert** – ground at the inlet end (the DEM is hydro-flattened, so over
+  water this is the water surface); **slope** – inlet ground minus outlet ground,
+  divided by the length.
+- **Road low point** – the highest ground between the ends (the road over the culvert).
+
+The values are marked not surveyed, warnings appear when the line seems backwards or
+crosses no embankment, and the report states that they came from LiDAR. Edit them, or
+tick *Elevations are surveyed* after a survey. **Fill elevations from LiDAR** repeats it.
+
+When no elevation file covers the culvert, the tool downloads it automatically from
+the Wisconsin DNR LiDAR elevation service (`DW_Elevation/EN_DEM_from_LiDAR_Feet`):
+Dane County's 2017 county LiDAR as a 1 m bare-earth DEM, feet, NAVD88. DCiMap shows the
+county LiDAR only as contour lines (and its elevation profile tool uses Esri's world
+terrain), so the DNR service is where the county DEM can be downloaded for a site. The
+box covers the drainage area and culvert with a margin, in EPSG:7599, and is saved to
+`data/elevation/dnr_lidar_<box>.tif` with a `.json` sidecar (source, datum, units, date);
+it needs internet. You can also put your own DEM GeoTIFFs (for example the 2024 Dane
+County tiles from GeoData@Wisconsin) in `data/elevation/`; without a sidecar their
+vertical units are taken to be the CRS units.
+
+The same elevation also fills a flow-path segment's **slope** when you press **Use
+traced** in step 4, and gives the drainage area's elevation range in the report.
 
 ### Rainfall and reference data
 

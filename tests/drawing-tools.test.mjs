@@ -91,3 +91,23 @@ test("tracing a drainage area hands the closed polygon over and paint mode repea
     tools.dispose();
 
 });
+
+test("placing a culvert takes the inlet then the outlet and hands both over", () => {
+
+    globalThis.document = new EventTarget();
+    globalThis.window = new EventTarget();
+    const ids = ["measure-distance","measure-area","measure-radius","add-point","add-polyline","measure-menu","add-menu","last-point","map","trace-drainage","place-culvert","drainage-menu"];
+    const elements = Object.fromEntries(ids.map((id) => [id,Object.assign(new EventTarget(),{setAttribute(){},hidePopover(){},focus(){}})]));
+    const viewer = {polylineDraft:[],redraw(){},resolution:1};
+    const placed = [];
+    const tools = new DrawingTools({viewer,elements,mapInfo:() => ({definition:"EPSG:7599",crs:{units:"US survey foot"}}),groupId:() => "layer",features:() => ({}),available:() => true,showPoint(){},units:{},onPolygon:(type,points,crs) => placed.push({type,points,crs})});
+    elements["place-culvert"].dispatchEvent(new Event("click"));
+    tools.handlePoint([10,20]);
+    assert.equal(placed.length,0);
+    assert.match(elements["last-point"].textContent,/outlet/);
+    tools.handlePoint([60,20]);
+    assert.deepEqual(placed,[{type:"culvert",points:[[10,20],[60,20]],crs:"EPSG:7599"}]);
+    assert.equal(tools.mode,"none");
+    tools.dispose();
+
+});
