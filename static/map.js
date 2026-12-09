@@ -56,6 +56,7 @@ export class ImageMap {
         this.watershedOutline = null;
         this.landCover = null;
         this.culvertLine = null;
+        this.culvertSuggestion = null;
         this.addingPoint = false;
         this.documentPoints = [];
         this.selectedPointIds = new Set();
@@ -511,6 +512,52 @@ export class ImageMap {
     }
 
     /**
+     * The suggested culvert: a red star at the lowest ground and a dashed line toward the outlet.
+     */
+    drawCulvertSuggestion(viewWest, viewNorth) {
+
+        const screen = (point) => [(point[0] - viewWest) / this.resolution, (viewNorth - point[1]) / this.resolution];
+        const [inlet, outlet] = [this.culvertSuggestion.inlet, this.culvertSuggestion.outlet].map(screen);
+        const context = this.context;
+        context.save();
+        context.lineCap = "round";
+        context.setLineDash([7, 5]);
+
+        for (const [width, color] of [[6, "#ffffff"], [3, "#c62828"]]) {
+
+            context.lineWidth = width;
+            context.strokeStyle = color;
+            context.beginPath();
+            context.moveTo(...inlet);
+            context.lineTo(...outlet);
+            context.stroke();
+
+        }
+
+        context.setLineDash([]);
+        context.beginPath();
+        const outerRadius = 11;
+        const innerRadius = 4.5;
+
+        for (let index = 0; index < 10; index++) {
+
+            const radius = index % 2 ? innerRadius : outerRadius;
+            const angle = -Math.PI / 2 + index * Math.PI / 5;
+            context.lineTo(inlet[0] + radius * Math.cos(angle), inlet[1] + radius * Math.sin(angle));
+
+        }
+
+        context.closePath();
+        context.fillStyle = "#c62828";
+        context.strokeStyle = "#ffffff";
+        context.lineWidth = 2;
+        context.fill();
+        context.stroke();
+        context.restore();
+
+    }
+
+    /**
      * Dashed outline of the drainage area captured by the culvert workflow.
      * Unlike a measurement it stays visible after Esc, so the report's area is clear.
      */
@@ -690,6 +737,10 @@ export class ImageMap {
         const showCulvert = this.culvertLine && this.culvertLine.crs === this.view?.definition;
 
         if (showCulvert) this.drawCulvertLine(viewWest, viewNorth);
+
+        const showSuggestion = this.culvertSuggestion && this.culvertSuggestion.crs === this.view?.definition;
+
+        if (showSuggestion) this.drawCulvertSuggestion(viewWest, viewNorth);
 
     }
 

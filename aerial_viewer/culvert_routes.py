@@ -19,7 +19,7 @@ from rasterio.errors import RasterioError
 from .culvert import TOOL_NAME, TOOL_VERSION
 from .culvert.design import SUPPORTED_RETURN_PERIODS, design_rational
 from .culvert.dnr_elevation import ElevationUnavailable, fetch_elevation
-from .culvert.elevation import ELEVATION_FOLDER, ElevationModel, culvert_elevations
+from .culvert.elevation import ELEVATION_FOLDER, SUGGESTED_LENGTH_METERS, ElevationModel, culvert_elevations, suggest_culvert
 from .culvert.geometry import crs_label, projected_crs, site_extent, to_wgs84, validate_polygon
 from .culvert.landcover import LandCoverGrid, apply_recognition, drainage_grid, paint, pick, polygons, recognize, replace, summarize
 from .culvert.noaa import RainfallUnavailable, fetch_rainfall
@@ -430,6 +430,55 @@ def register_culvert_routes(app, application_root):
             profile=[{"station": length(point["station"]), "elevation": length(point["elevation"])} for point in result["profile"]],
             warnings=result["warnings"],
             source=f"{tile.source} ({tile.datum})" if tile else "",
+            downloaded=downloaded,
+            units=units.label("length"),
+        )
+
+    @app.post("/api/culvert/elevation/suggest")
+    def suggest_culvert_location():
+        """
+        Suggested culvert at the drainage area's lowest ground, downloading elevation first when asked.
+        """
+
+        payload = json_payload()
+        inputs = payload.get("inputs") or {}
+        watershed = inputs.get("watershed") or {}
+        polygon = validate_polygon(watershed.get("polygon")) if watershed.get("polygon") else None
+        crs = watershed.get("crs")
+
+        if not polygon or not crs: raise ValueError("Trace the drainage area first (Drainage → Trace drainage area); the suggestion looks for its lowest ground.")
+
+        units = DisplayUnits(normalize_unit_system(payload.get("unitSystem")))
+        model = ElevationModel(elevation_folders(payload))
+        statistics = model.polygon_statistics(polygon, crs) if model else None
+        downloaded = None
+
+        if (statistics is None or statistics["coverage"] < 0.95) and payload.get("download"):
+
+            # Reach past the boundary by the culvert length so the outlet side is covered too.
+            margin = 1.5 * SUGGESTED_LENGTH_METERS / crs_units_to_meters(projected_crs(crs).linear_units)
+            west, south, east, north = elevation_extent({"watershed": watershed})
+            extent = [west - margin, south - margin, east + margin, north + margin]
+
+            try:
+
+                downloaded = fetch_elevation(download_folder(payload), extent, crs)
+
+            except ElevationUnavailable as error:
+
+                return jsonify(error=str(error)), 503
+
+            model = ElevationModel(elevation_folders(payload))
+
+        suggestion = suggest_culvert(model, polygon, crs)
+
+        return jsonify(
+            inlet=suggestion["inlet"],
+            outlet=suggestion["outlet"],
+            crs=crs,
+            lowElevation=units.from_si("length", suggestion["lowGround"]),
+            length=units.from_si("length", SUGGESTED_LENGTH_METERS),
+            notes=suggestion["notes"],
             downloaded=downloaded,
             units=units.label("length"),
         )

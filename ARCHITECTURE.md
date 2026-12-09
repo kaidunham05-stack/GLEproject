@@ -318,7 +318,9 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   the project's and the application's `data/elevation/` (vertical units, datum and
   source from a `.json` sidecar), samples ground bilinearly in metres, and gives
   profiles and polygon statistics; `culvert_elevations()` derives length, slope,
-  end grounds and road crest for a culvert line. `dnr_elevation.py` downloads a site
+  end grounds and road crest for a culvert line; `lowest_point()` and
+  `suggest_culvert()` propose a culvert at a drainage area's lowest ground
+  (`/api/culvert/elevation/suggest`, which downloads the area's DEM when needed). `dnr_elevation.py` downloads a site
   box from the WI DNR LiDAR `exportImage` service (EPSG:7599, float32, -9999 no data)
   and rewrites it with an explicit CRS.
 - `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured

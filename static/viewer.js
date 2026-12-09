@@ -1501,6 +1501,27 @@ elements["culvert-panel"].configure({
         viewer.redraw();
 
     },
+    showSuggestion: (suggestion) => {
+
+        viewer.culvertSuggestion = suggestion ? {inlet: suggestion.inlet, outlet: suggestion.outlet, crs: suggestion.crs} : null;
+
+        if (suggestion) {
+
+            // Frame the suggestion in the part of the map that the culvert window does not cover.
+            const [inlet, outlet] = [suggestion.inlet, suggestion.outlet];
+            const span = Math.hypot(outlet[0] - inlet[0], outlet[1] - inlet[1]) * 3;
+            const bounds = [Math.min(inlet[0], outlet[0]) - span, Math.min(inlet[1], outlet[1]) - span, Math.max(inlet[0], outlet[0]) + span, Math.max(inlet[1], outlet[1]) + span];
+            const canvas = elements.map.getBoundingClientRect();
+            const dialog = elements["culvert-panel"].querySelector("dialog");
+            const panelLeft = dialog?.open ? dialog.getBoundingClientRect().left - canvas.left : canvas.width;
+            const width = Math.max(240, Math.min(canvas.width, panelLeft - 12));
+            viewer.fit(bounds, {left: 0, top: 0, width, height: canvas.height});
+
+        }
+
+        viewer.redraw();
+
+    },
     captureMap: () => {
 
         const capture = mapInfo ? viewer.capture() : null;

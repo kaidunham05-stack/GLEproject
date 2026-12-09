@@ -462,6 +462,14 @@ The values are marked not surveyed, warnings appear when the line seems backward
 crosses no embankment, and the report states that they came from LiDAR. Edit them, or
 tick *Elevations are surveyed* after a survey. **Fill elevations from LiDAR** repeats it.
 
+**Suggest location (lowest point)** in step 7 finds the lowest LiDAR ground inside
+the traced drainage area (a 3 × 3-cell mean, so one noisy cell does not decide), marks
+it with a red star and draws a dashed 66 ft (20 m) culvert from there toward the
+lowest ground nearby, preferring directions that leave the drainage area. **Use
+suggested culvert** places it and fills step 7; **Place it myself** starts the usual
+two-click tool. It is a starting point: water leaves a drainage area at its lowest
+point, but check that the culvert crosses the road there.
+
 When no elevation file covers the culvert, the tool downloads it automatically from
 the Wisconsin DNR LiDAR elevation service (`DW_Elevation/EN_DEM_from_LiDAR_Feet`):
 Dane County's 2017 county LiDAR as a 1 m bare-earth DEM, feet, NAVD88. DCiMap shows the

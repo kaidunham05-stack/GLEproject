@@ -31,6 +31,11 @@ PROFILE_POINTS = 200
 MAX_STATISTICS_CELLS = 4_000_000
 # The road crest is looked for away from the culvert ends, where the ground is the channel.
 CREST_SEARCH_MARGIN = 0.15
+# Suggested culvert: from the lowest ground in the drainage area, this far toward the lowest ground nearby.
+SUGGESTED_LENGTH_METERS = 20.0
+SUGGESTION_DIRECTIONS = 72
+# Lowest point uses a 3 × 3 mean so a single low LiDAR cell (a pit or noise) does not decide.
+LOW_POINT_SMOOTHING = 3
 
 
 @dataclass
@@ -176,9 +181,9 @@ class ElevationModel:
 
         return [float(fraction * length) for fraction in fractions], self.sample(points, definition)
 
-    def polygon_statistics(self, polygon, definition):
+    def polygon_grid(self, polygon, definition):
         """
-        Minimum, maximum and mean ground elevation (m) inside a polygon, from the first tile covering its centre.
+        Ground (m, NaN outside or on no-data), the grid's transform and the tile, for the polygon's bounding box.
         """
 
         centre_x = sum(point[0] for point in polygon) / len(polygon)
@@ -198,16 +203,53 @@ class ElevationModel:
             shape = (max(1, int(window.height // step)), max(1, int(window.width // step)))
             values = dataset.read(1, window=window, out_shape=shape, masked=True).astype(float)
             cell_transform = dataset.window_transform(window) * dataset.window_transform(window).scale(window.width / shape[1], window.height / shape[0])
-            inside = features.rasterize([({"type": "Polygon", "coordinates": [ring + [ring[0]]]}, 1)], out_shape=shape, transform=cell_transform, fill=0, dtype="uint8").astype(bool)
 
-        valid = inside & ~np.ma.getmaskarray(values)
-        covered = valid.sum() / max(1, inside.sum())
+        inside = features.rasterize([({"type": "Polygon", "coordinates": [ring + [ring[0]]]}, 1)], out_shape=shape, transform=cell_transform, fill=0, dtype="uint8").astype(bool)
+        ground = np.where(inside & ~np.ma.getmaskarray(values), values.data * tile.to_meters, np.nan)
+
+        return ground, inside, cell_transform, tile
+
+    def lowest_point(self, polygon, definition):
+        """
+        Lowest ground inside a polygon: ``(point in map CRS, elevation m)``, or None without elevation data.
+        """
+
+        found = self.polygon_grid(polygon, definition)
+
+        if found is None: return None
+
+        ground, _, cell_transform, tile = found
+
+        if np.isnan(ground).all(): return None
+
+        filled = np.where(np.isnan(ground), np.nanmax(ground), ground)
+        size = LOW_POINT_SMOOTHING
+        padded = np.pad(filled, size // 2, mode="edge")
+        smoothed = sum(padded[row:row + ground.shape[0], column:column + ground.shape[1]] for row in range(size) for column in range(size)) / size ** 2
+        smoothed[np.isnan(ground)] = np.inf
+        row, column = np.unravel_index(int(np.argmin(smoothed)), smoothed.shape)
+        x, y = cell_transform * (column + 0.5, row + 0.5)
+        xs, ys = transform(tile.crs, definition, [x], [y])
+
+        return [float(xs[0]), float(ys[0])], float(ground[row, column])
+
+    def polygon_statistics(self, polygon, definition):
+        """
+        Minimum, maximum and mean ground elevation (m) inside a polygon, from the first tile covering its centre.
+        """
+
+        found = self.polygon_grid(polygon, definition)
+
+        if found is None: return None
+
+        ground, inside, _, tile = found
+        valid = ~np.isnan(ground)
 
         if not valid.any(): return None
 
-        cells = values.data[valid] * tile.to_meters
+        cells = ground[valid]
 
-        return {"min": float(cells.min()), "max": float(cells.max()), "mean": float(cells.mean()), "coverage": float(covered), "source": tile.source, "datum": tile.datum}
+        return {"min": float(cells.min()), "max": float(cells.max()), "mean": float(cells.mean()), "coverage": float(valid.sum() / max(1, inside.sum())), "source": tile.source, "datum": tile.datum}
 
 
 def bilinear(dataset, x, y):
@@ -287,3 +329,57 @@ def culvert_elevations(model, inlet, outlet, definition):
         "profile": profile,
         "warnings": warnings,
     }
+
+
+def point_in_polygon(x, y, polygon):
+
+    inside = False
+    count = len(polygon)
+
+    for index in range(count):
+
+        x1, y1 = polygon[index][:2]
+        x2, y2 = polygon[(index + 1) % count][:2]
+        crosses = (y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1
+
+        if crosses: inside = not inside
+
+    return inside
+
+
+def suggest_culvert(model, polygon, definition, length_meters=SUGGESTED_LENGTH_METERS):
+    """
+    Suggested culvert for a drainage area: the inlet at its lowest ground, the outlet toward the lowest ground nearby.
+
+    Water leaves a traced drainage area at its lowest point, so that is where a culvert
+    is usually needed. The outlet direction is the one whose ground ``length_meters``
+    away is lowest, preferring directions that leave the drainage area. It is a starting
+    point for the designer, who should check it against the imagery and the road.
+    """
+
+    crs = CRS.from_user_input(definition)
+
+    if not crs.is_projected: raise ValueError("Choose a projected map CRS before suggesting a culvert.")
+
+    low = model.lowest_point(polygon, definition)
+
+    if low is None: raise ValueError("No elevation data covers the drainage area. Download elevation for this site first.")
+
+    (x, y), low_ground = low
+    reach = length_meters / crs_units_to_meters(crs.linear_units)
+    angles = np.linspace(0, 2 * np.pi, SUGGESTION_DIRECTIONS, endpoint=False)
+    ends = [[x + reach * float(np.cos(angle)), y + reach * float(np.sin(angle))] for angle in angles]
+    grounds = model.sample(ends, definition)
+    candidates = [(ground, end) for ground, end in zip(grounds, ends) if ground is not None]
+
+    if not candidates: raise ValueError("The elevation data does not reach beyond the drainage area's lowest point. Download elevation for this site first.")
+
+    leaving = [(ground, end) for ground, end in candidates if not point_in_polygon(end[0], end[1], polygon)]
+    outlet_ground, outlet = min(leaving or candidates, key=lambda pair: pair[0])
+    notes = ["The inlet is at the lowest ground in the drainage area; the outlet points toward the lowest ground nearby. Check it against the imagery: the culvert should cross the road there."]
+
+    if outlet_ground >= low_ground: notes.append("The ground does not fall beyond the lowest point (it may be a closed depression, or the DEM may not cover the area outside the drainage area).")
+
+    if not leaving: notes.append("No direction leaves the drainage area within the culvert length; the lowest point is well inside it, so check the traced boundary.")
+
+    return {"lowPoint": [x, y], "lowGround": low_ground, "inlet": [x, y], "outlet": outlet, "notes": notes}

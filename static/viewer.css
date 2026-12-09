@@ -548,3 +548,5 @@ land-cover-panel dialog.land-cover-dialog[open] { display: flex; flex-direction:
 .culvert-actions .hint { margin: 0; }
 .culvert-content input.culvert-filled { animation: culvert-filled 2.4s ease-out; }
 @keyframes culvert-filled { 0%, 40% { background: #fff1b8; border-color: #c99a00; } 100% { background: var(--field); } }
+.culvert-suggestion { margin: 6px 0; padding: 6px 10px; font-size: 0.84rem; background: #fdecea; border: 1px solid #e0a39c; border-radius: 4px; }
+.culvert-suggestion p { margin: 3px 0; }

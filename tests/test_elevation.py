@@ -20,7 +20,7 @@ from rasterio.transform import from_bounds, from_origin
 
 from aerial_viewer.culvert.design import design_rational
 from aerial_viewer.culvert.dnr_elevation import fetch_elevation, request_box
-from aerial_viewer.culvert.elevation import ElevationModel, culvert_elevations
+from aerial_viewer.culvert.elevation import ElevationModel, culvert_elevations, suggest_culvert
 from aerial_viewer.culvert.reference import load_reference_tables
 from aerial_viewer.culvert.units import METERS_PER_FOOT
 
@@ -147,6 +147,36 @@ class CulvertElevationTests(unittest.TestCase):
             culvert_elevations(self.model, [WEST - 100, NORTH - 200], [WEST + 300, NORTH - 200], "EPSG:7599")
 
 
+class SuggestionTests(unittest.TestCase):
+    """
+    The suggested culvert starts at the drainage area's lowest ground and points downhill out of it.
+    """
+
+    def setUp(self):
+
+        self.temporary = TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        folder = Path(self.temporary.name)
+        write_dem(folder / "plane.tif", plane(SIZE, SIZE))
+        self.model = ElevationModel([folder])
+        # Ground falls eastward, so water leaves this square through its east side.
+        self.square = [[WEST + 50, NORTH - 50], [WEST + 200, NORTH - 50], [WEST + 200, NORTH - 200], [WEST + 50, NORTH - 200]]
+
+    def test_inlet_at_lowest_ground_and_outlet_downhill_outside(self):
+
+        result = suggest_culvert(self.model, self.square, "EPSG:7599")
+
+        self.assertGreater(result["inlet"][0], WEST + 195)
+        self.assertGreater(result["outlet"][0], result["inlet"][0] + 60)
+        self.assertAlmostEqual(result["lowGround"] / US_SURVEY_FOOT, 898.0, delta=0.05)
+
+    def test_without_elevation_the_suggestion_explains(self):
+
+        with TemporaryDirectory() as empty, self.assertRaises(ValueError):
+
+            suggest_culvert(ElevationModel([empty]), self.square, "EPSG:7599")
+
+
 def fake_service(calls):
     """
     Stand-in for the DNR exportImage request: a plane DEM of the requested size.
@@ -268,6 +298,31 @@ class ElevationApiTests(unittest.TestCase):
         sample = self.client.post("/api/culvert/elevation/sample", json={"folder": str(self.project), "points": [[WEST + 30, NORTH - 10]], "crs": "EPSG:7599", "unitSystem": "US"}).get_json()
 
         self.assertAlmostEqual(sample["elevations"][0], 905.0 * US_SURVEY_FOOT / METERS_PER_FOOT, places=2)
+
+    def test_suggestion_downloads_for_the_drainage_area(self):
+
+        calls = []
+        real_fetch = fetch_elevation
+        patched = lambda folder, extent, crs: real_fetch(folder, extent, crs, fetch=fake_service(calls))
+        watershed = {"polygon": [[WEST + 50, NORTH - 50], [WEST + 200, NORTH - 50], [WEST + 200, NORTH - 200], [WEST + 50, NORTH - 200]], "crs": "EPSG:7599"}
+
+        with mock.patch("aerial_viewer.culvert_routes.fetch_elevation", patched):
+
+            response = self.client.post("/api/culvert/elevation/suggest", json={"folder": str(self.project), "inputs": {"watershed": watershed}, "unitSystem": "US", "download": True})
+
+        result = response.get_json()
+
+        self.assertEqual(response.status_code, 200, result)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(result["crs"], "EPSG:7599")
+        self.assertTrue(result["notes"])
+
+    def test_suggestion_needs_a_drainage_area(self):
+
+        response = self.client.post("/api/culvert/elevation/suggest", json={"folder": str(self.project), "inputs": {}})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Trace the drainage area", response.get_json()["error"])
 
     def test_without_elevation_and_without_download_explains_what_to_do(self):
 

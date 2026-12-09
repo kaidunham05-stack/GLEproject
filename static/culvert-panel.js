@@ -65,7 +65,7 @@ export class CulvertPanel extends HTMLElement {
     constructor() {
 
         super();
-        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}, showLandCover: () => {}, showCulvert: () => {}};
+        this.ports = {request: null, mapState: () => null, captureMap: () => null, showWatershed: () => {}, showLandCover: () => {}, showCulvert: () => {}, showSuggestion: () => {}};
         this.options = null;
         this.unitSystem = "US";
         this.watershed = {polygon: null, crs: null, crsUnits: null};
@@ -223,8 +223,10 @@ export class CulvertPanel extends HTMLElement {
                     <legend>Crossing and elevations</legend>
                     <div class="culvert-actions">
                         <button type="button" class="culvert-primary" data-action="place-culvert" title="Drainage → Place culvert (Alt+Shift+V). Other windows are hidden while you click and come back afterwards.">Place culvert on map</button>
-                        <span class="hint">Click the inlet (upstream end), then the outlet across the road. The elevations below fill in from Dane County LiDAR.</span>
+                        <button type="button" data-action="suggest-culvert" title="Find the lowest ground in the traced drainage area and suggest a culvert there">Suggest location (lowest point)</button>
+                        <span class="hint">Click the inlet (upstream end), then the outlet across the road, or let the tool suggest a location from the lowest ground in the drainage area. The elevations below fill in from Dane County LiDAR.</span>
                     </div>
+                    <div data-role="suggestion" class="culvert-suggestion" hidden></div>
                     <div data-role="elevation-readout" class="culvert-readout" hidden></div>
                     <div class="culvert-row">
                         <label>Inlet invert elevation (<span data-unit="length"></span>) <input name="culvert-inletInvert" inputmode="decimal" data-quantity="length" title="Elevation of the inside bottom of the culvert at its upstream end. Filled from LiDAR ground at the inlet."></label>
@@ -1072,6 +1074,87 @@ export class CulvertPanel extends HTMLElement {
 
     }
 
+    /**
+     * Suggest a culvert at the drainage area's lowest ground and show it on the map for the user to accept.
+     */
+    async suggestCulvert() {
+
+        const box = this.query('[data-role="suggestion"]');
+
+        if (!this.watershed.polygon) {
+
+            box.hidden = false;
+            box.textContent = "Trace the drainage area first (Drainage → Trace drainage area). The suggestion looks for its lowest ground.";
+
+            return;
+
+        }
+
+        const generation = ++this.elevationGeneration;
+        box.hidden = false;
+        box.textContent = "Finding the lowest ground in the drainage area (downloading the county LiDAR if needed)…";
+        this.message("Finding the lowest ground…");
+
+        try {
+
+            const inputs = this.inputs();
+            const body = {folder: inputs.folder, inputs, unitSystem: this.unitSystem, download: true};
+            const result = await this.ports.request("/api/culvert/elevation/suggest", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+
+            if (generation !== this.elevationGeneration) return;
+
+            this.suggestion = result;
+            this.ports.showSuggestion(result);
+            box.replaceChildren();
+            const summary = document.createElement("p");
+            summary.innerHTML = `<b>Suggested culvert:</b> the lowest ground in the drainage area is ${format(result.lowElevation, 2)} ${result.units} (red star on the map). The dashed line runs ${format(result.length, 0)} ${result.units} from there toward the lowest ground nearby.`;
+            box.append(summary);
+
+            for (const text of result.notes) {
+
+                const note = document.createElement("p");
+                note.className = "hint";
+                note.textContent = text;
+                box.append(note);
+
+            }
+
+            const actions = document.createElement("div");
+            actions.className = "culvert-actions";
+            actions.innerHTML = '<button type="button" class="culvert-primary" data-action="use-suggestion">Use suggested culvert</button><button type="button" data-action="place-culvert">Place it myself</button><button type="button" data-action="dismiss-suggestion">Dismiss</button>';
+            box.append(actions);
+            this.message(result.downloaded ? `Downloaded the county LiDAR for the drainage area (${result.downloaded}) and found its lowest ground.` : "Found the lowest ground in the drainage area.");
+
+        } catch (error) {
+
+            if (generation !== this.elevationGeneration) return;
+
+            box.textContent = explainError(error);
+            this.message(explainError(error), "error");
+
+        }
+
+    }
+
+    dismissSuggestion() {
+
+        this.suggestion = null;
+        this.ports.showSuggestion(null);
+        this.query('[data-role="suggestion"]').hidden = true;
+
+    }
+
+    async useSuggestion() {
+
+        const suggestion = this.suggestion;
+
+        if (!suggestion) return;
+
+        this.dismissSuggestion();
+        await this.setCulvertLine(suggestion.inlet, suggestion.outlet, suggestion.crs);
+
+    }
+
     usePoint() {
 
         const state = this.ports.mapState();
@@ -1257,8 +1340,11 @@ export class CulvertPanel extends HTMLElement {
             inspect: () => this.inspect(),
             "load-saved": () => { this.loadInputs(this.savedInputs); this.message("Saved inputs loaded."); },
             "use-measured": () => this.useMeasured(),
-            "place-culvert": () => this.dispatchEvent(new CustomEvent("place-culvert", {bubbles: true})),
+            "place-culvert": () => { this.dismissSuggestion(); this.dispatchEvent(new CustomEvent("place-culvert", {bubbles: true})); },
             "fill-elevations": () => this.fillElevations(),
+            "suggest-culvert": () => this.suggestCulvert(),
+            "use-suggestion": () => this.useSuggestion(),
+            "dismiss-suggestion": () => this.dismissSuggestion(),
             "open-land-cover": () => this.dispatchEvent(new CustomEvent("open-land-cover", {bubbles: true})),
             "use-point": () => this.usePoint(),
             "add-land-cover": () => { this.addLandCoverRow({key: this.options.runoffCoefficients[0]?.key, percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },
