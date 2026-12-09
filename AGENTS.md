@@ -181,6 +181,9 @@
 - Drainage → Place culvert (Alt+Shift+V) fills step 7 from LiDAR (WI DNR service,
   Dane 2017 county LiDAR, NAVD88 ft). LiDAR-derived values stay marked "not
   surveyed" and are stated as such in the report; never present them as surveyed.
+- Step 7 can size a storm drain pipe instead (Manning flowing full, WisDOT FDM
+  13-25). Pipe sizes, n and criteria come only from `reference/storm_drains/` and
+  `reference/criteria/storm_drain_criteria.csv`.
 
 ## Rendering and data safeguards
 

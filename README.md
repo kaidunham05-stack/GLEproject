@@ -484,6 +484,29 @@ vertical units are taken to be the CRS units.
 The same elevation also fills a flow-path segment's **slope** when you press **Use
 traced** in step 4, and gives the drainage area's elevation range in the report.
 
+### Storm drain pipes
+
+Step 7 can design a **storm drain pipe** instead of a culvert: choose *Storm drain
+pipe* at the top of the step. The pipe carries the design peak flow Q from steps 1–6,
+i.e. the runoff of the traced drainage area at the design point. Use **Suggest
+location (lowest point)** for the drainage area's lowest ground, or **Place pipe on
+map** for a point of your choice (upstream end, then downstream end); the inlet
+invert, length and slope fill in from LiDAR, or type the slope.
+
+Pick the pipe role (inlet lateral, trunk lateral or trunk line, which sets the
+minimum diameter), the material (RCP or CMP) and a diameter or *Automatic*, then
+**Size Pipe**. Following WisDOT FDM 13-25-35, the pipe is sized by Manning's
+equation flowing full, Q = (1.49/n) A R^(2/3) S^(1/2): the tool reports the
+required diameter D = (4^(5/3) n Q / (1.49 π S^(1/2)))^(3/8) and picks the smallest
+listed size that carries Q, runs no more than 0.8 full and has a full-flow velocity
+of at least 2.5 ft/s (warning below the preferred 3 ft/s and above 15 ft/s). Every
+size tried, the depth and velocity at Q, the minimum slope for 2.5 ft/s and the
+25-year check storm are shown on screen and in the report. Sizes and n values are
+in `reference/storm_drains/pipe_sizes.csv`; criteria in
+`reference/criteria/storm_drain_criteria.csv`. Inlet, junction and manhole losses,
+the hydraulic grade line and cover are not checked, and one pipe carries the whole
+drainage area (no network of pipes yet).
+
 ### Rainfall and reference data
 
 - `data/rainfall/intensity_in_per_hr.csv` and `data/rainfall/depth_in.csv`:

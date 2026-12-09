@@ -22,6 +22,9 @@ ENTRANCE_LOSS_FILE = Path("reference/culverts/entrance_loss.csv")
 CULVERT_SIZES_FILE = Path("reference/culverts/culvert_sizes.csv")
 CURVE_NUMBERS_FILE = Path("reference/hydrology/curve_numbers.csv")
 RECOGNITION_FILE = Path("reference/hydrology/land_cover_recognition.csv")
+PIPE_SIZES_FILE = Path("reference/storm_drains/pipe_sizes.csv")
+STORM_DRAIN_CRITERIA_FILE = Path("reference/criteria/storm_drain_criteria.csv")
+STORM_DRAIN_NUMBERS = ("min_diameter_in", "min_full_velocity_fps", "preferred_full_velocity_fps", "max_full_velocity_fps", "max_depth_ratio", "design_return_period_yr", "check_return_period_yr")
 SOIL_GROUPS = ("A", "B", "C", "D")
 REQUIRED_COLUMNS = {
     RUNOFF_COEFFICIENTS_FILE: {"land_cover", "hsg", "c_value", "source"},
@@ -32,9 +35,11 @@ REQUIRED_COLUMNS = {
     CULVERT_SIZES_FILE: {"shape", "material", "span_in", "rise_in", "mannings_n", "source"},
     CURVE_NUMBERS_FILE: {"land_cover", "cn_a", "cn_b", "cn_c", "cn_d", "source"},
     RECOGNITION_FILE: {"recognized_class", "land_cover", "description", "source"},
+    PIPE_SIZES_FILE: {"material", "diameter_in", "mannings_n", "source"},
+    STORM_DRAIN_CRITERIA_FILE: {"pipe_role", *STORM_DRAIN_NUMBERS, "source"},
 }
 # Older project folders may carry their own reference/ copy without the land cover tables.
-OPTIONAL_FILES = (CURVE_NUMBERS_FILE, RECOGNITION_FILE)
+OPTIONAL_FILES = (CURVE_NUMBERS_FILE, RECOGNITION_FILE, PIPE_SIZES_FILE, STORM_DRAIN_CRITERIA_FILE)
 PLACEHOLDER = "PLACEHOLDER"
 
 
@@ -93,6 +98,8 @@ class ReferenceTables:
     culvert_sizes: list = field(default_factory=list)
     curve_numbers: list = field(default_factory=list)
     recognition: list = field(default_factory=list)
+    pipe_sizes: list = field(default_factory=list)
+    storm_drain_criteria: list = field(default_factory=list)
 
     def coefficient(self, land_cover):
 
@@ -112,6 +119,13 @@ class ReferenceTables:
         if entry is None or entry["placeholder"]: return None
 
         return {"cn": entry[f"cn_{group.lower()}"], "source": entry["source"]}
+
+    def storm_drain_role(self, role):
+        """
+        Storm drain criteria for a pipe role (inlet lateral, trunk lateral, trunk line), or None.
+        """
+
+        return next((entry for entry in self.storm_drain_criteria if entry["pipe_role"] == role), None)
 
     def recognition_defaults(self):
         """
@@ -170,6 +184,9 @@ class ReferenceTables:
             "culvertSizes": [{"material": entry["material"], "span": entry["span_in"], "rise": entry["rise_in"]} for material in dict.fromkeys(entry["material"] for entry in self.culvert_sizes) for entry in self.sizes(material)],
             "curveNumbers": [{"land_cover": entry["land_cover"], "source": entry["source"], **{group: entry[f"cn_{group.lower()}"] for group in SOIL_GROUPS}} for entry in self.curve_numbers],
             "recognition": self.recognition,
+            "stormDrainRoles": [{"role": entry["pipe_role"], "minDiameterIn": entry.get("min_diameter_in"), "placeholder": entry["placeholder"]} for entry in self.storm_drain_criteria],
+            "pipeMaterials": sorted({entry["material"] for entry in self.pipe_sizes}),
+            "pipeSizes": [{"material": entry["material"], "diameterIn": entry["diameter_in"]} for entry in self.pipe_sizes],
             "placeholders": self.placeholders,
             "files": self.files(),
         }
@@ -253,8 +270,36 @@ def load_reference_tables(root):
 
     inlets, sizes = load_culvert_tables(root)
     curve_numbers, recognition = load_land_cover_tables(root, placeholders)
+    pipe_sizes, storm_drain_criteria = load_storm_drain_tables(root, placeholders)
 
-    return ReferenceTables(root, coefficients, factors, criteria, placeholders, inlets, sizes, curve_numbers, recognition)
+    return ReferenceTables(root, coefficients, factors, criteria, placeholders, inlets, sizes, curve_numbers, recognition, pipe_sizes, storm_drain_criteria)
+
+
+def load_storm_drain_tables(root, placeholders):
+    """
+    Storm drain pipe sizes with Manning's n, and the criteria for each pipe role (WisDOT FDM 13-25).
+    """
+
+    sizes = []
+    criteria = []
+
+    if (root / PIPE_SIZES_FILE.relative_to("reference")).is_file():
+
+        for line, row in enumerate(read_table(root, PIPE_SIZES_FILE), start=2):
+
+            sizes.append({"material": row["material"], "diameter_in": number(row, "diameter_in", PIPE_SIZES_FILE, line), "mannings_n": number(row, "mannings_n", PIPE_SIZES_FILE, line), "source": row["source"]})
+
+    if (root / STORM_DRAIN_CRITERIA_FILE.relative_to("reference")).is_file():
+
+        for line, row in enumerate(read_table(root, STORM_DRAIN_CRITERIA_FILE), start=2):
+
+            placeholder = is_placeholder(row)
+            values = {} if placeholder else {column: number(row, column, STORM_DRAIN_CRITERIA_FILE, line) for column in STORM_DRAIN_NUMBERS}
+            criteria.append({"pipe_role": row["pipe_role"], "source": row["source"], "placeholder": placeholder, **values})
+
+            if placeholder: placeholders.append(f"{STORM_DRAIN_CRITERIA_FILE.as_posix()}: {row['pipe_role']}")
+
+    return sizes, criteria
 
 
 def load_land_cover_tables(root, placeholders):

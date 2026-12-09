@@ -12,6 +12,7 @@ from .geometry import area_distortion_warning, crs_label, edge_lengths_m, polygo
 from .landcover import composite_curve_number, land_cover_color
 from .rational import RATIONAL_MAX_AREA_M2, composite_runoff_coefficient, parse_land_cover, rational_peak_flow, us_unit_factor
 from .sizing import culvert_requested, size_culvert
+from .storm_drain import size_storm_drain
 from .time_of_concentration import MINIMUM_RATIONAL_TC_MINUTES, time_of_concentration
 from .units import QUANTITIES, DisplayUnits, normalize_unit_system
 from . import TOOL_NAME, TOOL_VERSION
@@ -338,6 +339,37 @@ def culvert_result(culvert, peak, criteria, check_flows, units, reference):
         return {"error": str(error)}
 
 
+def storm_drain_result(pipe, peak, return_period, rainfall, idf_table, duration, C, area_m2, units, reference):
+    """
+    Size a storm drain pipe for the peak flow, or explain why it cannot be sized.
+    """
+
+    pipe = pipe or {}
+
+    try:
+
+        role = str(pipe.get("role") or "Trunk lateral")
+        criteria = reference.storm_drain_role(role)
+
+        if criteria is None: raise ValueError(f"Storm drain: '{role}' is not in reference/criteria/storm_drain_criteria.csv.")
+
+        if criteria["placeholder"]: raise ValueError(f"Storm drain: the criteria for '{role}' are PLACEHOLDER values. Add sourced limits to reference/criteria/storm_drain_criteria.csv.")
+
+        if not reference.pipe_sizes: raise ValueError("Storm drain: reference/storm_drains/pipe_sizes.csv is missing.")
+
+        check_period = criteria["check_return_period_yr"]
+        check_flows = [] if check_period <= return_period else check_storm_flows(return_period, {"check_return_period_yr": check_period}, rainfall, idf_table, duration, C, area_m2, reference)
+        result = size_storm_drain(pipe, peak.Q_peak, [entry for entry in check_flows if entry[0] == check_period], units, criteria, reference.pipe_sizes)
+
+        if return_period < criteria["design_return_period_yr"]: result["warnings"].append(f"The design storm ({return_period:g}-year) is smaller than the {criteria['design_return_period_yr']:g}-year storm WisDOT uses for storm sewers on urban streets (FDM 13-25-20).")
+
+        return result
+
+    except ValueError as error:
+
+        return {"error": str(error)}
+
+
 def watershed_relief(elevation, watershed, units, warnings):
     """
     Highest, lowest and mean ground in the drainage area from the DEM, in display units.
@@ -423,7 +455,9 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None, el
     frequency = reference.frequency_factor(return_period)
     peak = rational_peak_flow(C, rainfall["intensity"], area_m2, frequency["cf"])
     check_flows = lambda: check_storm_flows(return_period, criteria, rainfall, idf_table, Tc.used_minutes, C, area_m2, reference)
-    culvert = culvert_result(inputs.get("culvert"), peak, criteria, check_flows, units, reference)
+    storm_drain_mode = inputs.get("structure") == "stormDrain"
+    culvert = None if storm_drain_mode else culvert_result(inputs.get("culvert"), peak, criteria, check_flows, units, reference)
+    storm_drain = storm_drain_result(inputs.get("stormDrain"), peak, return_period, rainfall, idf_table, Tc.used_minutes, C, area_m2, units, reference) if storm_drain_mode else None
 
     sample_rainfall = any(table is not None and "synthetic" in table.source.lower() for table in (idf_table, depth_table)) and not rainfall["overridden"]
 
@@ -465,6 +499,14 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None, el
             "Culvert headwater by FHWA HDS-5: the larger of inlet control and outlet control, with outlet control by the full-flow approximation h0 = max(TW, (dc + D) / 2).",
             "Flow divides equally between identical barrels, and the headwater pool has no velocity head or storage. Flow over the road is not modelled.",
             "Pipe cover, wall thickness, structural strength, debris, ice and fish passage are not checked.",
+        ])
+
+    if storm_drain is not None and "error" not in storm_drain:
+
+        warnings.extend(storm_drain["warnings"])
+        assumptions.extend([
+            "Storm drain sized by Manning's equation for a circular pipe flowing full, Q = (1/n) A R^(2/3) S^(1/2), choosing the smallest listed size that carries the design flow and runs no more than 0.8 full (WisDOT FDM 13-25-35).",
+            "Uniform flow at the pipe slope; inlet, junction and manhole losses, the hydraulic grade line and pipe cover are not checked. The pipe carries the whole drainage area's peak flow at the design point.",
         ])
 
     culvert_input = inputs.get("culvert") or {}
@@ -586,6 +628,8 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None, el
             "substitution": substitution,
         },
         "culvert": culvert,
+        "structure": "stormDrain" if storm_drain_mode else "culvert",
+        "stormDrain": storm_drain,
         "rainfallTables": {"intensity": None if rainfall["overridden"] else rainfall_grid(idf_table, units, "intensity"), "depth": rainfall_grid(depth_table, units, "depth")},
         "idf": idf_curves(idf_table, units),
         "rainfallPoint": {"latitude": idf_table.latitude, "longitude": idf_table.longitude} if idf_table is not None and idf_table.latitude is not None else None,

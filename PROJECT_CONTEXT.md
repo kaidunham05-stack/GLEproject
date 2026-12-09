@@ -127,6 +127,10 @@ Done (Kai and Aden, 2026-12-08, branches `culvert-sizing` and `tracing-land-cove
   culvert length, slope, inlet invert and road elevation from LiDAR, downloading the
   site's DEM automatically; segment slopes and the drainage area's relief also use it.
 
+- **Storm drain pipes** (2026-12-08): step 7 option sizes a circular pipe for the
+  drainage area's Q by Manning's equation (WisDOT FDM 13-25); design point from the
+  lowest point or a placed pipe.
+
 Next, in order:
 
 1. Fill `reference/criteria/design_criteria.csv` and confirm C values from WisDOT FDM Chapter 13 or the course textbook.

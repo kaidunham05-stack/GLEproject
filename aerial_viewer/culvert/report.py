@@ -246,6 +246,23 @@ def culvert_summary_rows(culvert, units):
     ]
 
 
+def storm_drain_summary_rows(pipe, units):
+
+    if pipe is None: return []
+
+    if "error" in pipe: return [["Storm drain", "Not sized – " + pipe["error"]]]
+
+    selected = pipe["selected"]
+    heading = "Recommended storm drain" if pipe["automatic"] else "Selected storm drain"
+    verdict = "PASS" if selected["passes"] else "FAIL"
+
+    return [
+        [heading, f'{selected["label"]} at slope {pipe["slope"]:.4f} – {verdict}'],
+        ["Required diameter (full flow)", f'{pipe["requiredDiameterText"]} (Manning, n = {pipe["n"]:.3f})'],
+        ["Full-flow capacity / velocity", f'{fixed(pipe["capacity"], 2)} {units["flow"]}; {fixed(pipe["fullVelocity"], 1)} {units["velocity"]}'],
+    ]
+
+
 def summary_section(design, produced, style):
 
     project = design["project"]
@@ -269,7 +286,9 @@ def summary_section(design, produced, style):
     story.append(Spacer(1, 10))
 
     culvert = design["culvert"]
-    computed = "Culvert sized" if culvert and culvert["selected"] else "Peak flow computed"
+    pipe = design.get("stormDrain")
+    pipe_sized = pipe is not None and "error" not in pipe
+    computed = "Storm drain sized" if pipe_sized else "Culvert sized" if culvert and culvert["selected"] else "Peak flow computed"
     status = computed if not design["warnings"] else f'{computed} with {len(design["warnings"])} warning(s) – see Section 6'
     summary_heading_style = ParagraphStyle("SummaryTitle", parent=style["cellBold"], textColor=colors.white, fontSize=9.5)
     summary_rows = [
@@ -280,7 +299,7 @@ def summary_section(design, produced, style):
         ["Time of concentration", f'{storm["duration"]:.1f} min'],
         ["Design rainfall intensity", f'{storm["intensity"]:.2f} {units["intensity"]}'],
         ["Design peak flow (Q)", peak["QText"]],
-        *culvert_summary_rows(culvert, units),
+        *(storm_drain_summary_rows(pipe, units) if design.get("structure") == "stormDrain" else culvert_summary_rows(culvert, units)),
         ["Status", status],
     ]
     summary = grid_table(summary_rows, [2.1 * inch, CONTENT_WIDTH - 2.1 * inch], style, header=False)
@@ -634,7 +653,65 @@ def rainfall_section(design, style):
     return story
 
 
+def storm_drain_section(design, style):
+    """
+    Section 5 for a storm drain: Manning sizing, every size tried, the check storm and the criteria.
+    """
+
+    pipe = design["stormDrain"]
+    units = design["units"]
+    story = [CondPageBreak(4 * inch), Paragraph("5. Storm Drain Pipe Sizing", style["h1"])]
+
+    if pipe is None or "error" in pipe:
+
+        story.append(Paragraph(text((pipe or {}).get("error") or "The storm drain was not sized. Complete step 7 in the tool and generate the report again."), style["body"]))
+
+        return story
+
+    selected = pipe["selected"]
+    criteria = pipe["criteria"]
+    flow = units["flow"]
+    velocity = units["velocity"]
+    story.append(Paragraph(f'The storm drain is a {pipe["role"].lower()} of {text(pipe["material"])} pipe at slope S = {pipe["slope"]:.4f}, carrying the design peak flow Q = {fixed(pipe["designFlow"], 2)} {flow}. It is sized by Manning\'s equation flowing full (WisDOT FDM 13-25-35):', style["body"]))
+    story.append(Paragraph("Q<sub>full</sub> = (k / n) A R<super>2/3</super> S<super>1/2</super>,  A = πD²/4,  R = D/4,  k = 1.49 (US) or 1.0 (SI)", style["equation"]))
+    story.append(Paragraph(f'Solving for the diameter that carries Q exactly flowing full gives D<sub>req</sub> = (4<super>5/3</super> n Q / (k π S<super>1/2</super>))<super>3/8</super> = <b>{pipe["requiredDiameterText"]}</b>. The tool takes the smallest listed size of at least the {criteria["min_diameter_in"]:g} in. minimum for a {pipe["role"].lower()} that carries Q flowing no more than {criteria["max_depth_ratio"]:.1f} full with a full-flow velocity of at least {criteria["min_full_velocity_fps"]:g} ft/s.', style["body"]))
+    rows = [["Pipe", f"Full-flow capacity ({flow})", f"Full velocity ({velocity})", "Depth at Q (y/D)", f"Velocity at Q ({velocity})", "Result"]]
+
+    for row in pipe["rows"]:
+
+        depth = "over capacity" if row["depthRatio"] is None else f'{row["depthRatio"]:.2f}'
+        design_velocity = "—" if row["designVelocity"] is None else fixed(row["designVelocity"], 1)
+        verdict = "Passes" if row["passes"] else "; ".join(row["reasons"])
+        rows.append([row["label"] + (" ◀" if row is selected or row["diameterIn"] == selected["diameterIn"] else ""), fixed(row["capacity"], 2), fixed(row["fullVelocity"], 1), depth, design_velocity, verdict])
+
+    widths = [0.95 * inch, 0.95 * inch, 0.85 * inch, 0.8 * inch, 0.85 * inch, CONTENT_WIDTH - 4.4 * inch]
+    story.append(KeepTogether([table_caption(f'Storm drain sizes tried (◀ = {"recommended" if pipe["automatic"] else "selected"}), n = {pipe["n"]:.3f}', style), grid_table(rows, widths, style)]))
+    story.append(Spacer(1, 5))
+    result_rows = [
+        ["Item", "Value"],
+        ["Pipe", f'{selected["label"]} ({"PASS" if selected["passes"] else "FAIL"})'],
+        ["Required diameter flowing full", pipe["requiredDiameterText"]],
+        ["Full-flow capacity", f'{fixed(pipe["capacity"], 2)} {flow} (design Q {fixed(pipe["designFlow"], 2)} {flow})'],
+        ["Full-flow velocity", f'{fixed(pipe["fullVelocity"], 1)} {velocity} (limits {criteria["min_full_velocity_fps"]:g} min, {criteria["preferred_full_velocity_fps"]:g} preferred, {criteria["max_full_velocity_fps"]:g} ft/s warning)'],
+        ["Depth and velocity at design Q", "—" if selected["depthRatio"] is None else f'y/D = {selected["depthRatio"]:.2f}; {fixed(selected["designVelocity"], 1)} {velocity}'],
+        [f'Minimum slope for {criteria["min_full_velocity_fps"]:g} ft/s full', f'{pipe["minimumSlope"]:.4f}'],
+    ]
+
+    for check in pipe["checks"]:
+
+        value = "—" if check["Q"] is None else f'{fixed(check["Q"], 2)} {flow}'
+        result_rows.append([f'{check["returnPeriod"]:g}-year check storm', f'{value}: {check["status"]}'])
+
+    story.append(KeepTogether([table_caption("Storm drain result", style), grid_table(result_rows, [2.4 * inch, CONTENT_WIDTH - 2.4 * inch], style)]))
+    story.append(Spacer(1, 5))
+    story.append(Paragraph(f'Criteria: {text(pipe["criteriaSource"])}. Manning\'s n: {text(pipe["nSource"])}. Inlet, junction and manhole losses, the hydraulic grade line, cover and structural strength are not checked.', style["small"]))
+
+    return story
+
+
 def hydraulics_section(design, style):
+
+    if design.get("structure") == "stormDrain": return storm_drain_section(design, style)
 
     culvert = design["culvert"]
     story = [CondPageBreak(4.5 * inch if culvert else 1.5 * inch), Paragraph("5. Culvert Hydraulic Analysis", style["h1"])]
@@ -788,7 +865,7 @@ def watershed_geojson(design):
     return {"type": "FeatureCollection", "features": features}
 
 
-RESULT_COLUMNS = ["crossing", "drainage_area_ac", "composite_c", "composite_cn", "tc_min", "return_period_yr", "method", "intensity_in_hr", "peak_flow_cfs", "culvert", "hw_inlet_ft", "hw_outlet_ft", "hw_control_ft", "control_type", "hw_over_d", "freeboard_ft", "outlet_velocity_fps", "pass_fail", "calculated_at"]
+RESULT_COLUMNS = ["crossing", "drainage_area_ac", "composite_c", "composite_cn", "tc_min", "return_period_yr", "method", "intensity_in_hr", "peak_flow_cfs", "culvert", "hw_inlet_ft", "hw_outlet_ft", "hw_control_ft", "control_type", "hw_over_d", "freeboard_ft", "outlet_velocity_fps", "pass_fail", "calculated_at", "structure", "pipe_required_diameter_in", "pipe_slope", "pipe_full_capacity_cfs", "pipe_full_velocity_fps"]
 
 
 def write_results_csv(design, directory, produced):
@@ -818,6 +895,17 @@ def write_results_csv(design, directory, produced):
         to_feet = 1.0 if design["unitSystem"] == "US" else 1 / METERS_PER_FOOT
         feet = lambda key: f"{selected[key] * to_feet:.2f}"
         row.update(culvert=culvert["label"], hw_inlet_ft=feet("inletHw"), hw_outlet_ft=feet("outletHw"), hw_control_ft=feet("hw"), control_type=selected["control"], hw_over_d=f'{selected["hwOverD"]:.2f}', freeboard_ft=feet("freeboard"), outlet_velocity_fps=feet("velocity"), pass_fail="Pass" if culvert["passes"] else "Fail")
+
+    pipe = design.get("stormDrain")
+    row["structure"] = "Storm drain" if design.get("structure") == "stormDrain" else "Culvert"
+
+    if pipe and "error" not in pipe:
+
+        selected = pipe["selected"]
+        us = design["unitSystem"] == "US"
+        cfs = pipe["capacity"] if us else pipe["capacity"] / CUBIC_METERS_PER_CUBIC_FOOT
+        fps = pipe["fullVelocity"] if us else pipe["fullVelocity"] / METERS_PER_FOOT
+        row.update(culvert=selected["label"], pipe_required_diameter_in=f'{pipe["requiredDiameterIn"]:.1f}', pipe_slope=f'{pipe["slope"]:.4f}', pipe_full_capacity_cfs=f"{cfs:.2f}", pipe_full_velocity_fps=f"{fps:.2f}", pass_fail="Pass" if selected["passes"] else "Fail")
 
     path = directory / "results.csv"
 
@@ -850,7 +938,9 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     area_text = f'A = {watershed["area"]:,.2f} {design["units"]["area"]}'
     map_lines = [area_text, f'Q ({design["storm"]["returnPeriod"]:g}-yr) = {design["peak"]["QText"]}']
 
-    if design["culvert"] and design["culvert"]["selected"]: map_lines.append(f'Culvert: {design["culvert"]["label"]}')
+    if design["culvert"] and design["culvert"].get("selected"): map_lines.append(f'Culvert: {design["culvert"]["label"]}')
+
+    if design.get("stormDrain") and "error" not in design["stormDrain"]: map_lines.append(f'Storm drain: {design["stormDrain"]["selected"]["label"]}')
 
     area_text = "\n".join(map_lines)
     map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text, land_cover_breakdown_text(design))

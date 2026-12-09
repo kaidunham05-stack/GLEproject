@@ -519,7 +519,7 @@ def register_culvert_routes(app, application_root):
         payload = json_payload()
         capture = decode_map_capture(payload.get("map"))
         folder, inputs, design = calculate(payload)
-        culvert_error = (design["culvert"] or {}).get("error")
+        culvert_error = (design["culvert"] or {}).get("error") or (design.get("stormDrain") or {}).get("error")
 
         if culvert_error: raise ValueError(culvert_error)
 

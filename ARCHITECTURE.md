@@ -323,6 +323,12 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   (`/api/culvert/elevation/suggest`, which downloads the area's DEM when needed). `dnr_elevation.py` downloads a site
   box from the WI DNR LiDAR `exportImage` service (EPSG:7599, float32, -9999 no data)
   and rewrites it with an explicit CRS.
+- `aerial_viewer/culvert/storm_drain.py`: circular storm drain sizing by Manning's
+  equation (full flow, required diameter, partial-flow depth by bisection on the
+  central angle, minimum slope) and `size_storm_drain()` against the FDM 13-25
+  criteria. `design_rational()` runs it instead of the culvert when
+  `inputs.structure == "stormDrain"`; the report's section 5 and `results.csv`
+  follow the same switch. Tests: `tests/test_storm_drain.py`.
 - `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured
   area's extent with the tile renderer, so the report's site map does not depend
   on the browser view; the browser capture is only a fallback.

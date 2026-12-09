@@ -10,7 +10,7 @@ import {polygonArea} from "./measurements.js";
 import {convertValue, measuredLength, roundForInput, unitLabel} from "./culvert-units.js";
 import {explainError} from "./culvert-messages.js";
 
-const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Culvert", "Report"];
+const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Culvert or pipe", "Report"];
 const PEAK_STEP = 5;
 const CULVERT_STEP = 6;
 const REPORT_STEP = 7;
@@ -218,31 +218,44 @@ export class CulvertPanel extends HTMLElement {
                 <div data-role="result" class="culvert-result" aria-live="polite"></div>
             </section>
             <section data-panel="6" hidden>
-                <h3>7 · Size the culvert (FHWA HDS-5)</h3>
+                <h3 data-role="structure-heading">7 · Size the culvert (FHWA HDS-5)</h3>
+                <div class="culvert-actions culvert-structure" role="radiogroup" aria-label="What to design">
+                    <label class="culvert-check"><input type="radio" name="structure" value="culvert" checked> Culvert under a road (FHWA HDS-5)</label>
+                    <label class="culvert-check"><input type="radio" name="structure" value="stormDrain"> Storm drain pipe (Manning, WisDOT FDM 13-25)</label>
+                </div>
                 <fieldset class="culvert-group">
-                    <legend>Crossing and elevations</legend>
+                    <legend data-role="crossing-legend">Crossing and elevations</legend>
                     <div class="culvert-actions">
                         <button type="button" class="culvert-primary" data-action="place-culvert" title="Drainage → Place culvert (Alt+Shift+V). Other windows are hidden while you click and come back afterwards.">Place culvert on map</button>
                         <button type="button" data-action="suggest-culvert" title="Find the lowest ground in the traced drainage area and suggest a culvert there">Suggest location (lowest point)</button>
-                        <span class="hint">Click the inlet (upstream end), then the outlet across the road, or let the tool suggest a location from the lowest ground in the drainage area. The elevations below fill in from Dane County LiDAR.</span>
+                        <span class="hint" data-role="place-hint">Click the inlet (upstream end), then the outlet across the road, or let the tool suggest a location from the lowest ground in the drainage area. The elevations below fill in from Dane County LiDAR.</span>
                     </div>
                     <div data-role="suggestion" class="culvert-suggestion" hidden></div>
                     <div data-role="elevation-readout" class="culvert-readout" hidden></div>
                     <div class="culvert-row">
                         <label>Inlet invert elevation (<span data-unit="length"></span>) <input name="culvert-inletInvert" inputmode="decimal" data-quantity="length" title="Elevation of the inside bottom of the culvert at its upstream end. Filled from LiDAR ground at the inlet."></label>
-                        <label>Road low point elevation (<span data-unit="length"></span>) <input name="culvert-roadElevation" inputmode="decimal" data-quantity="length" title="Lowest road surface elevation over the culvert. Filled from the highest LiDAR ground between the culvert ends."></label>
+                        <label data-structure="culvert">Road low point elevation (<span data-unit="length"></span>) <input name="culvert-roadElevation" inputmode="decimal" data-quantity="length" title="Lowest road surface elevation over the culvert. Filled from the highest LiDAR ground between the culvert ends."></label>
                     </div>
                     <div class="culvert-row">
-                        <label>Culvert length (<span data-unit="length"></span>) <input name="culvert-length" inputmode="decimal" data-quantity="length" title="Barrel length from inlet to outlet"></label>
-                        <label>Culvert slope (rise/run) <input name="culvert-slope" inputmode="decimal" placeholder="0.01 = 1%" title="Barrel slope as rise over run, e.g. 0.01 for 1%"></label>
-                        <label>Subgrade shoulder elevation (<span data-unit="length"></span>), optional <input name="culvert-shoulderElevation" inputmode="decimal" data-quantity="length" title="WisDOT keeps headwater below this point. Blank checks against the road low point."></label>
+                        <label>Length (<span data-unit="length"></span>) <input name="culvert-length" inputmode="decimal" data-quantity="length" title="Barrel length from inlet to outlet"></label>
+                        <label>Slope (rise/run) <input name="culvert-slope" inputmode="decimal" placeholder="0.01 = 1%" title="Barrel slope as rise over run, e.g. 0.01 for 1%"></label>
+                        <label data-structure="culvert">Subgrade shoulder elevation (<span data-unit="length"></span>), optional <input name="culvert-shoulderElevation" inputmode="decimal" data-quantity="length" title="WisDOT keeps headwater below this point. Blank checks against the road low point."></label>
                     </div>
                     <div class="culvert-actions">
                         <label class="culvert-check"><input type="checkbox" name="culvert-surveyed"> Elevations are surveyed (leave unchecked if from LiDAR or assumed)</label>
                         <button type="button" data-action="fill-elevations" title="Fill the elevations again from the LiDAR along the placed culvert">Refill from LiDAR</button>
                     </div>
                 </fieldset>
-                <fieldset class="culvert-group">
+                <fieldset class="culvert-group" data-structure="stormDrain" hidden>
+                    <legend>Storm drain pipe</legend>
+                    <div class="culvert-row">
+                        <label>Pipe role <select name="pipe-role" title="Sets the minimum diameter (WisDOT FDM 13-25-15.4)"></select></label>
+                        <label>Pipe material <select name="pipe-material"></select></label>
+                        <label>Diameter <select name="pipe-size" title="Automatic picks the smallest size that meets the criteria; choose a size to check it"></select></label>
+                    </div>
+                    <p class="hint">The pipe carries the design peak flow Q from steps 1–6 for the drainage area that drains to the design point: the lowest point (Suggest location) or a point you place. The slope comes from the field above (LiDAR when placed). Sized by Manning's equation flowing full: the smallest listed pipe that carries Q, runs no more than 0.8 full and keeps at least 2.5 ft/s.</p>
+                </fieldset>
+                <fieldset class="culvert-group" data-structure="culvert">
                     <legend>Pipe</legend>
                     <div class="culvert-row">
                         <label>Culvert type <select name="culvert-material"></select></label>
@@ -253,7 +266,7 @@ export class CulvertPanel extends HTMLElement {
                         <label>Size <select name="culvert-size" title="Automatic picks the smallest size that passes; choose a size to check it"></select></label>
                     </div>
                 </fieldset>
-                <fieldset class="culvert-group">
+                <fieldset class="culvert-group" data-structure="culvert">
                     <legend>Tailwater</legend>
                     <div class="culvert-row">
                         <label>Tailwater <select name="culvert-tailwaterMethod"><option value="depth">Enter depth</option><option value="channel">From downstream channel</option></select></label>
@@ -266,7 +279,7 @@ export class CulvertPanel extends HTMLElement {
                         <label>Manning's n <input name="culvert-channelN" inputmode="decimal"></label>
                     </div>
                 </fieldset>
-                <div class="culvert-actions"><button type="button" class="culvert-primary" data-action="size-culvert">Size Culvert</button><span class="hint">Tries standard sizes from smallest to largest and picks the first that passes.</span></div>
+                <div class="culvert-actions"><button type="button" class="culvert-primary" data-action="size-culvert" data-role="size-button">Size Culvert</button><span class="hint">Tries standard sizes from smallest to largest and picks the first that passes.</span></div>
                 <p data-role="culvert-stale" class="culvert-stale" hidden>Inputs changed – needs recalculation.</p>
                 <div data-role="culvert-result" class="culvert-result" aria-live="polite"></div>
             </section>
@@ -430,7 +443,10 @@ export class CulvertPanel extends HTMLElement {
 
         this.options.culvertInlets = reference?.culvertInlets ?? [];
         this.options.culvertSizes = reference?.culvertSizes ?? [];
+        this.options.stormDrainRoles = reference?.stormDrainRoles ?? [];
+        this.options.pipeSizes = reference?.pipeSizes ?? [];
         this.updateCulvertChoices();
+        this.updatePipeChoices(reference?.pipeMaterials ?? []);
         const noRows = !this.query('[data-role="land-cover"] tr');
 
         if (noRows && coefficients.length) this.addDefaultLandCover();
@@ -462,6 +478,67 @@ export class CulvertPanel extends HTMLElement {
         }
 
         this.updateTailwaterFields();
+
+    }
+
+    /**
+     * Pipe roles, materials and diameters for the storm drain option, from the reference tables.
+     */
+    updatePipeChoices(materials = null) {
+
+        const role = this.field("pipe-role");
+        const material = this.field("pipe-material");
+        const size = this.field("pipe-size");
+        const previous = {role: role.value || "Trunk lateral", material: material.value || "RCP", size: size.value};
+
+        if (materials) {
+
+            role.replaceChildren(...(this.options?.stormDrainRoles ?? []).map((entry) => option(entry.role, `${entry.role} (min ${entry.minDiameterIn ?? "?"} in${entry.placeholder ? ", PLACEHOLDER" : ""})`, entry.role === previous.role)));
+            material.replaceChildren(...materials.map((name) => option(name, name === "RCP" ? "Reinforced concrete (RCP)" : name === "CMP" ? "Corrugated metal (CMP)" : name, name === previous.material)));
+
+        }
+
+        size.replaceChildren(option("auto", "Automatic (smallest that passes)"));
+
+        for (const entry of (this.options?.pipeSizes ?? []).filter((item) => item.material === material.value)) {
+
+            const label = this.unitSystem === "US" ? `${entry.diameterIn} in` : `${Math.round(entry.diameterIn * 25.4)} mm`;
+            size.append(option(String(entry.diameterIn), label, String(entry.diameterIn) === previous.size));
+
+        }
+
+    }
+
+    get structure() {
+
+        return this.query('[name="structure"]:checked')?.value ?? "culvert";
+
+    }
+
+    /**
+     * Show the culvert or the storm drain fields; the location, elevations and slope are shared.
+     */
+    updateStructure() {
+
+        const pipe = this.structure === "stormDrain";
+
+        for (const element of this.querySelectorAll("[data-structure]")) {
+
+            element.hidden = element.dataset.structure !== this.structure;
+
+        }
+
+        this.query('[data-role="structure-heading"]').textContent = pipe ? "7 · Size the storm drain pipe (Manning's equation)" : "7 · Size the culvert (FHWA HDS-5)";
+        this.query('[data-role="crossing-legend"]').textContent = pipe ? "Location, inverts and slope" : "Crossing and elevations";
+        this.query('[data-role="size-button"]').textContent = pipe ? "Size Pipe" : "Size Culvert";
+        this.query('[data-action="place-culvert"]').textContent = pipe ? "Place pipe on map" : "Place culvert on map";
+        this.query('[data-role="place-hint"]').textContent = pipe ? "Click the pipe's upstream end at the design point, then its downstream end, or let the tool suggest the drainage area's lowest point. The inlet invert, length and slope fill in from Dane County LiDAR." : "Click the inlet (upstream end), then the outlet across the road, or let the tool suggest a location from the lowest ground in the drainage area. The elevations below fill in from Dane County LiDAR.";
+
+        for (const warning of this.querySelectorAll('[data-role="elevation-readout"] [data-road-warning]')) {
+
+            warning.hidden = pipe;
+
+        }
 
     }
 
@@ -798,6 +875,7 @@ export class CulvertPanel extends HTMLElement {
 
         this.unitSystem = system;
         this.updateCulvertChoices();
+        this.updatePipeChoices();
         this.updateUnitLabels();
         this.showWatershed();
 
@@ -1035,6 +1113,12 @@ export class CulvertPanel extends HTMLElement {
                 const warning = document.createElement("p");
                 warning.className = "culvert-warning";
                 warning.textContent = text;
+                // A storm drain need not cross a road embankment.
+                const roadOnly = text.startsWith("No raised road");
+
+                if (roadOnly) warning.dataset.roadWarning = "";
+
+                warning.hidden = roadOnly && this.structure === "stormDrain";
                 readout.append(warning);
 
             }
@@ -1217,6 +1301,8 @@ export class CulvertPanel extends HTMLElement {
             landCover: this.collectLandCover(),
             landCoverMap: this.landCoverMap,
             culvert: this.collectCulvert(),
+            structure: this.structure,
+            stormDrain: {role: value("pipe-role"), material: value("pipe-material"), diameter: value("pipe-size") === "auto" ? null : Number(value("pipe-size")), slope: numberOrNull(this.field("culvert-slope")), length: numberOrNull(this.field("culvert-length"))},
             flowPath: {segments: this.collectSegments(), overrideMinutes: numberOrNull(this.field("tcOverride")), overrideReason: value("tcReason")},
             storm: {
                 returnPeriod: Number(value("returnPeriod")),
@@ -1295,6 +1381,17 @@ export class CulvertPanel extends HTMLElement {
         this.field("intensityOverride").value = storm.intensityOverride ?? "";
         this.field("intensityReason").value = storm.intensityOverrideReason ?? "";
         this.loadCulvert(inputs.culvert);
+        const structure = inputs.structure === "stormDrain" ? "stormDrain" : "culvert";
+        this.query(`[name="structure"][value="${structure}"]`).checked = true;
+        const pipe = inputs.stormDrain ?? {};
+
+        if (pipe.role) this.field("pipe-role").value = pipe.role;
+
+        if (pipe.material) this.field("pipe-material").value = pipe.material;
+
+        this.updatePipeChoices();
+        this.field("pipe-size").value = pipe.diameter ? String(pipe.diameter) : "auto";
+        this.updateStructure();
         this.updateUnitLabels();
         this.updateLandCoverTotal();
         this.markChanged();
@@ -1406,6 +1503,10 @@ export class CulvertPanel extends HTMLElement {
         }
 
         if (name === "culvert-material") this.updateCulvertChoices();
+
+        if (name === "pipe-material") this.updatePipeChoices();
+
+        if (name === "structure") this.updateStructure();
 
         if (name === "culvert-tailwaterMethod") this.updateTailwaterFields();
 
@@ -1607,6 +1708,18 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
+        if (result.structure === "stormDrain") {
+
+            const pipe = result.stormDrain;
+
+            if (!pipe) return this.message("Enter the pipe slope.", "warning");
+
+            if (pipe.error) return this.message(pipe.error, "error");
+
+            return this.message(`${pipe.selected.label}: ${pipe.selected.passes ? "PASS" : "FAIL"} (required ${pipe.requiredDiameterText} flowing full)`, pipe.selected.passes ? "" : "warning");
+
+        }
+
         const culvert = result.culvert;
 
         if (!culvert) return this.message("Enter the culvert length, slope, inlet invert and road elevation.", "warning");
@@ -1617,7 +1730,86 @@ export class CulvertPanel extends HTMLElement {
 
     }
 
+    renderStormDrain(container, result) {
+
+        const pipe = result.stormDrain;
+        const units = result.units;
+        container.replaceChildren();
+        const answer = document.createElement("p");
+
+        if (!pipe || pipe.error) {
+
+            answer.className = pipe ? "culvert-error-box" : "";
+            answer.textContent = pipe ? pipe.error : "Storm drain not sized yet. Complete step 7.";
+            container.append(answer);
+
+            return;
+
+        }
+
+        answer.className = "culvert-answer";
+        answer.textContent = `${pipe.automatic ? "Recommended" : "Selected"} storm drain: ${pipe.selected.label} – ${pipe.selected.passes ? "PASS" : "FAIL"}`;
+        container.append(answer);
+        const summary = document.createElement("p");
+        summary.className = "culvert-readout";
+        summary.textContent = `Required diameter flowing full: ${pipe.requiredDiameterText} (Manning, n = ${pipe.n.toFixed(3)}, S = ${pipe.slope.toFixed(4)}). Full-flow capacity ${format(pipe.capacity)} ${units.flow} for Q = ${format(pipe.designFlow)} ${units.flow}; full-flow velocity ${format(pipe.fullVelocity, 1)} ${units.velocity}.`;
+        container.append(summary);
+        const table = document.createElement("table");
+        table.className = "culvert-table culvert-candidates";
+        const heading = table.createTHead().insertRow();
+
+        for (const label of ["Diameter", `Full capacity (${units.flow})`, `Full velocity (${units.velocity})`, "Depth at Q (y/D)", `Velocity at Q (${units.velocity})`, "Result"]) {
+
+            const cell = document.createElement("th");
+            cell.textContent = label;
+            heading.append(cell);
+
+        }
+
+        const body = table.createTBody();
+
+        for (const row of pipe.rows) {
+
+            const line = body.insertRow();
+            line.classList.toggle("is-selected", row.diameterIn === pipe.selected.diameterIn);
+            const depth = row.depthRatio === null ? "over capacity" : row.depthRatio.toFixed(2);
+            const velocity = row.designVelocity === null ? "—" : format(row.designVelocity, 1);
+
+            for (const value of [row.label, format(row.capacity), format(row.fullVelocity, 1), depth, velocity, row.passes ? "Pass" : `Fail: ${row.reasons.join("; ")}`]) {
+
+                line.insertCell().textContent = value;
+
+            }
+
+        }
+
+        container.append(table);
+
+        for (const check of pipe.checks) {
+
+            const note = document.createElement("p");
+            note.className = "culvert-readout";
+            note.textContent = check.Q === null ? `${check.returnPeriod}-year check storm: not evaluated.` : `${check.returnPeriod}-year check storm: ${format(check.Q, 2)} ${units.flow} – ${check.status}.`;
+            container.append(note);
+
+        }
+
+        const onStep = container.dataset.role === "culvert-result";
+
+        for (const warning of onStep ? pipe.warnings : []) {
+
+            const item = document.createElement("p");
+            item.className = "culvert-warning";
+            item.textContent = `⚠ ${warning}`;
+            container.append(item);
+
+        }
+
+    }
+
     renderCulvert(container, result) {
+
+        if (result.structure === "stormDrain") return this.renderStormDrain(container, result);
 
         const culvert = result.culvert;
         container.replaceChildren();
