@@ -107,7 +107,24 @@ def edge_label_angle(start, end):
     return angle
 
 
-def draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text):
+def label_position(start, end, outlet):
+    """
+    Edge midpoint, or a quarter of the way along the edge when the culvert marker sits on the midpoint.
+    """
+
+    point = lambda fraction: (start[0] + (end[0] - start[0]) * fraction, start[1] + (end[1] - start[1]) * fraction)
+    midpoint = point(0.5)
+
+    if not outlet: return midpoint
+
+    length = hypot(end[0] - start[0], end[1] - start[1])
+
+    if hypot(outlet[0] - midpoint[0], outlet[1] - midpoint[1]) > 0.15 * length: return midpoint
+
+    return max((point(0.25), point(0.75)), key=lambda candidate: hypot(outlet[0] - candidate[0], outlet[1] - candidate[1]))
+
+
+def draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text, outlet=None):
     """
     Label each boundary edge with its length and the polygon with its area.
     """
@@ -122,7 +139,7 @@ def draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text):
         start = polygon[index]
         end = polygon[(index + 1) % count]
         length_meters = hypot(end[0] - start[0], end[1] - start[1]) * map_units_to_meters
-        midpoint = ((start[0] + end[0]) / 2, (start[1] + end[1]) / 2)
+        midpoint = label_position(start, end, outlet)
         label = f"{length_meters * display_per_meter:,.0f} {label_unit}"
         axes.text(*midpoint, label, rotation=edge_label_angle(start, end), rotation_mode="anchor", ha="center", va="center", fontsize=6.5, zorder=8, bbox=label_box)
 
@@ -138,7 +155,7 @@ def draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text):
         axes.text(centroid_x, centroid_y, area_text, ha="center", va="center", fontsize=8.5, fontweight="bold", zorder=8, bbox={"facecolor": "white", "edgecolor": "black", "linewidth": 0.8, "pad": 3, "alpha": 0.92})
 
 
-def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system, crs_text, area_text=None, breakdown_text=None):
+def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system, crs_text, area_text=None, breakdown_text=None, flow_paths=None, flow_path_label="Flow path", culvert_text=None):
     """
     Imagery of the measured area with the watershed boundary, edge lengths, area,
     culvert marker, scale bar, north arrow and legend.
@@ -193,12 +210,24 @@ def location_map(polygon, outlet, map_image, map_extent, crs_units, unit_system,
         axes.add_patch(boundary)
         handles.append(boundary)
 
-        if map_units_to_meters: draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text)
+        if map_units_to_meters: draw_dimensions(axes, polygon, map_units_to_meters, unit_system, area_text, outlet)
+
+    for index, line in enumerate(flow_paths or []):
+
+        xs = [point[0] for point in line["path"]]
+        ys = [point[1] for point in line["path"]]
+        axes.plot(xs, ys, color="white", linewidth=4.2, solid_capstyle="round", zorder=5)
+        drawn = axes.plot(xs, ys, color="#1f4e9c", linewidth=2.0, solid_capstyle="round", zorder=6, label=flow_path_label)[0]
+        axes.annotate("", xy=(xs[-1], ys[-1]), xytext=(xs[-2], ys[-2]), arrowprops={"arrowstyle": "-|>", "color": "#1f4e9c", "linewidth": 2.0, "mutation_scale": 14}, zorder=6)
+
+        if index == 0: handles.append(drawn)
 
     if outlet:
 
         marker = axes.plot(outlet[0], outlet[1], marker="^", markersize=11, markerfacecolor="white", markeredgecolor="black", markeredgewidth=1.6, linestyle="none", zorder=9, label="Culvert / outlet")[0]
         handles.append(marker)
+
+        if culvert_text: axes.annotate(culvert_text, (outlet[0], outlet[1]), xytext=(14, -14), textcoords="offset points", ha="left", va="top", fontsize=7.5, fontweight="bold", zorder=11, bbox={"facecolor": "white", "edgecolor": "black", "linewidth": 0.8, "pad": 2.5, "alpha": 0.95}, arrowprops={"arrowstyle": "-", "linewidth": 0.8, "color": "black"})
 
     axes.set_xlim(west, east)
     axes.set_ylim(south, north)

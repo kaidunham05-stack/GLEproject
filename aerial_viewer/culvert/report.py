@@ -195,6 +195,18 @@ class NumberedCanvas(Canvas):
         super().save()
 
 
+def fit_text(text, room, width):
+    """
+    Shorten ``text`` with an ellipsis until ``width(text)`` fits in ``room`` points.
+    """
+
+    if width(text) <= room: return text
+
+    while text and width(text + "…") > room: text = text[:-1]
+
+    return text.rstrip() + "…"
+
+
 def page_decorations(design, produced):
 
     project_name = design["project"]["title"] or design["project"]["name"] or "Culvert project"
@@ -206,12 +218,27 @@ def page_decorations(design, produced):
         canvas.saveState()
         canvas.setFont(FONT, 7.5)
         canvas.setFillColor(colors.HexColor("#444444"))
-        canvas.drawString(MARGIN, PAGE_HEIGHT - 0.5 * inch, project_name)
-        canvas.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.5 * inch, "Drainage Culvert Design Report")
+        heading = "Drainage Culvert Design Report"
+        page_text = f"Page {page} of {total}"
+        width = lambda text: canvas.stringWidth(text, FONT, 7.5)
+        canvas.drawString(MARGIN, PAGE_HEIGHT - 0.5 * inch, fit_text(project_name, PAGE_WIDTH - 2 * MARGIN - width(heading) - 18, width))
+        canvas.drawRightString(PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.5 * inch, heading)
         canvas.line(MARGIN, PAGE_HEIGHT - 0.55 * inch, PAGE_WIDTH - MARGIN, PAGE_HEIGHT - 0.55 * inch)
         canvas.line(MARGIN, 0.6 * inch, PAGE_WIDTH - MARGIN, 0.6 * inch)
-        canvas.drawString(MARGIN, 0.45 * inch, f"{produced} · Prepared by {prepared_by} · {tool}")
-        canvas.drawRightString(PAGE_WIDTH - MARGIN, 0.45 * inch, f"Page {page} of {total}")
+        room = PAGE_WIDTH - 2 * MARGIN - width(page_text) - 18
+        footer = f"{produced} · Prepared by {prepared_by} · {tool}"
+
+        if width(footer) <= room:
+
+            canvas.drawString(MARGIN, 0.45 * inch, footer)
+
+        else:
+
+            # Long author lists push the tool name onto a second line instead of under the page number.
+            canvas.drawString(MARGIN, 0.45 * inch, fit_text(f"{produced} · Prepared by {prepared_by}", room, width))
+            canvas.drawString(MARGIN, 0.32 * inch, fit_text(tool, room, width))
+
+        canvas.drawRightString(PAGE_WIDTH - MARGIN, 0.45 * inch, page_text)
         canvas.restoreState()
 
     return decorate
@@ -394,7 +421,7 @@ def watershed_section(design, map_png, style):
     watershed = design["watershed"]
     tc = design["tc"]
     story = [Paragraph("2. Site and Watershed", style["h1"])]
-    caption = "Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area, design peak flow, culvert size, numbered vertices, the culvert location (triangle) and the land cover breakdown (lower right). Grid north is up."
+    caption = "Site map: aerial imagery of the measured drainage area (green, dashed outline) with the length of each boundary edge, the area and design peak flow, numbered vertices, the traced flow path (blue, arrows downstream) with its time of concentration, the culvert location (triangle) labeled with the selected size, design flow, HW/D and pass/fail, and the land cover breakdown (lower right). Grid north is up."
     location_figure = figure(map_png, CONTENT_WIDTH * 0.92, caption, style)
 
     if location_figure is not None:
@@ -938,12 +965,22 @@ def build_report(design, folder, map_capture=None, data_sources=None, produced=N
     area_text = f'A = {watershed["area"]:,.2f} {design["units"]["area"]}'
     map_lines = [area_text, f'Q ({design["storm"]["returnPeriod"]:g}-yr) = {design["peak"]["QText"]}']
 
-    if design["culvert"] and design["culvert"].get("selected"): map_lines.append(f'Culvert: {design["culvert"]["label"]}')
+    culvert = design["culvert"]
+    culvert_text = None
+
+    if culvert and culvert.get("selected"):
+
+        selected = culvert["selected"]
+        culvert_text = f'{culvert["label"]}  ·  {"PASS" if culvert["passes"] else "FAIL"}\nQ{design["storm"]["returnPeriod"]:g} = {design["peak"]["QText"]}  ·  HW/D = {selected["hwOverD"]:.2f}'
+
+        if not outlet: map_lines.append(f'Culvert: {culvert["label"]}')
 
     if design.get("stormDrain") and "error" not in design["stormDrain"]: map_lines.append(f'Storm drain: {design["stormDrain"]["selected"]["label"]}')
 
     area_text = "\n".join(map_lines)
-    map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text, land_cover_breakdown_text(design))
+    tc = design["tc"]
+    flow_path_label = f'Flow path (Tc = {tc["used"]:.1f} min)' if tc.get("used") else "Flow path"
+    map_png = location_map(watershed.get("polygon"), outlet, capture.get("image"), capture.get("extent"), capture.get("units"), design["unitSystem"], crs_text, area_text, land_cover_breakdown_text(design), tc.get("paths"), flow_path_label, culvert_text)
     land_cover_png = land_cover_map(watershed.get("polygon"), design["landCover"].get("traced"), capture.get("image"), capture.get("extent"), crs_text)
     storm = design["storm"]
     idf_png = idf_chart(design["idf"], storm["duration"], storm["intensity"], storm["returnPeriod"], design["units"]["intensity"])

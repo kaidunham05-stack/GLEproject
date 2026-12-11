@@ -6,7 +6,7 @@ The returned dictionary is the single source for both the interface and the PDF,
 so the report always matches the values shown on screen.
 """
 
-from math import asin, cos, radians, sin, sqrt
+from math import asin, cos, isfinite, radians, sin, sqrt
 
 from .geometry import area_distortion_warning, crs_label, edge_lengths_m, polygon_area_m2, to_wgs84
 from .landcover import composite_curve_number, land_cover_color
@@ -123,6 +123,32 @@ def land_cover_warnings(entries, rows, reference):
             warnings.append(f"Runoff coefficient for '{entry.label}' was changed from the reference value {listed['c']:.2f} to {entry.runoff_coefficient:.2f} by the user.")
 
     return warnings
+
+
+def flow_path_lines(flow_path):
+    """
+    Traced flow-path lines for the report map: one ``{"kind", "path"}`` per segment drawn with Measure → Distance.
+    """
+
+    lines = []
+
+    for segment in (flow_path or {}).get("segments") or []:
+
+        path = segment.get("path") if isinstance(segment, dict) else None
+
+        if not isinstance(path, list) or len(path) < 2: continue
+
+        try:
+
+            points = [[float(point[0]), float(point[1])] for point in path[:2000]]
+
+        except (TypeError, ValueError, IndexError):
+
+            continue
+
+        if all(isfinite(value) for point in points for value in point): lines.append({"kind": segment.get("type"), "path": points})
+
+    return lines
 
 
 def land_cover_map(traced, watershed):
@@ -598,6 +624,7 @@ def design_rational(inputs, idf_table=None, reference=None, depth_table=None, el
         "landCover": {"rows": land_cover, "C": C, "CN": curve_numbers["CN"], "hsg": curve_numbers["hsg"], "cnMissing": curve_numbers["missing"], "traced": land_cover_map(inputs.get("landCoverMap"), watershed_input)},
         "tc": {
             "segments": tc_segments,
+            "paths": flow_path_lines(flow_path),
             "computed": Tc.computed_minutes if Tc.segments else None,
             "used": Tc.used_minutes,
             "minimumApplied": Tc.minimum_applied,

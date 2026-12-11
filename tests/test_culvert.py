@@ -7,6 +7,7 @@ from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from aerial_viewer.culvert.design import design_rational
 from aerial_viewer.culvert.geometry import polygon_area_m2
@@ -609,6 +610,54 @@ class CulvertApiTests(unittest.TestCase):
 
         self.assertEqual(download.mimetype, "application/pdf")
         download.close()
+
+    def test_traced_flow_path_and_culvert_result_reach_the_site_map(self):
+
+        self.inputs["flowPath"]["segments"][0]["path"] = [[50, 250], [120, 200]]
+        self.inputs["flowPath"]["segments"][1]["path"] = [[120, 200], ["bad", 0]]
+        self.inputs["culvert"] = {"length": 60, "slope": 0.01, "inletInvert": 900, "roadElevation": 908, "material": "RCP", "inletEdge": "Groove end with headwall", "barrels": 1, "size": "auto"}
+        calculated = self.client.post("/api/culvert/rational", json={"folder": str(self.project), "inputs": self.inputs}).json
+
+        self.assertEqual(calculated["tc"]["paths"], [{"kind": "sheet", "path": [[50.0, 250.0], [120.0, 200.0]]}])
+
+        drawn = {}
+
+        def capture(*arguments):
+
+            drawn["arguments"] = arguments
+
+            return None
+
+        with patch("aerial_viewer.culvert.report.location_map", capture):
+
+            response = self.client.post("/api/culvert/report", json={"folder": str(self.project), "inputs": self.inputs})
+
+        self.assertEqual(response.status_code, 200, response.json)
+        flow_paths, flow_label, culvert_text = drawn["arguments"][-3:]
+        self.assertEqual(len(flow_paths), 1)
+        self.assertRegex(flow_label, r"^Flow path \(Tc = \d+\.\d min\)$")
+        self.assertIn(calculated["culvert"]["label"], culvert_text)
+        self.assertIn("PASS" if calculated["culvert"]["passes"] else "FAIL", culvert_text)
+        self.assertIn("HW/D = ", culvert_text)
+
+    def test_site_map_draws_flow_path_and_culvert_label(self):
+
+        from aerial_viewer.culvert.figures import location_map
+
+        polygon = [[0, 0], [400, 0], [400, 300], [0, 300]]
+        png = location_map(polygon, [200, 0], None, None, "foot", "US", "EPSG:7599", "A = 2.75 ac", None, [{"kind": "sheet", "path": [[50, 250], [120, 200], [200, 10]]}], "Flow path (Tc = 19.0 min)", "27 in RCP  ·  PASS\nQ25 = 26.2 cfs  ·  HW/D = 1.43")
+
+        self.assertTrue(png.startswith(b"\x89PNG"))
+
+    def test_long_footer_text_is_shortened_to_fit(self):
+
+        from aerial_viewer.culvert.report import fit_text
+
+        width = lambda text: 5 * len(text)
+
+        self.assertEqual(fit_text("Short", 100, width), "Short")
+        self.assertEqual(fit_text("A very long author list", 50, width), "A very lo…")
+        self.assertLessEqual(width(fit_text("A very long author list", 50, width)), 50)
 
     def test_output_and_rainfall_paths_cannot_escape(self):
 

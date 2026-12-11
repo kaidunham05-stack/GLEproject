@@ -839,6 +839,9 @@ export class CulvertPanel extends HTMLElement {
         row.querySelector('[name="segmentType"]').value = segment.type;
         row.querySelector('[name="segmentLength"]').value = segment.length ?? "";
         row.querySelector('[name="segmentSlope"]').value = segment.slope ?? "";
+
+        if (Array.isArray(segment.path)) row.dataset.path = JSON.stringify(segment.path);
+
         this.segmentDetails(row, segment);
         this.query('[data-role="segments"]').append(row);
 
@@ -1032,6 +1035,7 @@ export class CulvertPanel extends HTMLElement {
         if (length === null) return this.message("Choose a projected map CRS in metres or feet to trace lengths.", "warning");
 
         row.querySelector('[name="segmentLength"]').value = length.toFixed(0);
+        row.dataset.path = JSON.stringify(measurement.points.map((point) => [point[0], point[1]]));
         this.markChanged();
         this.message(`Traced segment length: ${length.toFixed(0)} ${unitLabel("length", this.unitSystem)}.`);
         const ends = [measurement.points[0], measurement.points.at(-1)].map((point) => [point[0], point[1]]);
@@ -1280,6 +1284,8 @@ export class CulvertPanel extends HTMLElement {
             if (surface) segment.surface = surface.value;
 
             if (radius) segment.hydraulicRadius = numberOrNull(radius);
+
+            if (row.dataset.path) segment.path = JSON.parse(row.dataset.path);
 
             return segment;
 
