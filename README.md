@@ -360,20 +360,30 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    `sample-project` until `data/rainfall/` exists), US/SI units (toggling converts
    typed values) and road class from `reference/criteria/design_criteria.csv`.
    The checklist shows each dataset and reference table as Loaded or Missing.
-2. **Drainage area** – trace the watershed with **Drainage → Trace drainage area**
-   (it is captured automatically), or draw it with **Measure → Area** and press
-   **Use measured area** before Esc. A plain left-click on the crossing followed by
-   **Use last clicked point as culvert** sets the outlet. Or enter the area.
+2. **Location & area** – the culvert is the design point, so it comes first.
+   Choose *Culvert under a road* or *Storm drain pipe*, then **Place culvert on map**
+   (or Drainage → Place culvert) and click the inlet, then the outlet; length, slope,
+   inlet invert and road elevation fill in from LiDAR for step 7. Or trace the
+   drainage area first and press **Suggest location (lowest point)**. Then trace the
+   area that drains to the culvert with **Drainage → Trace drainage area** (captured
+   automatically), or draw it with **Measure → Area** and press **Use measured area**
+   before Esc, or enter the area. Once placed, the button reads **Move culvert**.
    Use a projected CRS (EPSG:7599 for Dane County); Web Mercator is flagged.
 3. **Land cover** – percent of area per land cover. C comes from
    `reference/hydrology/runoff_coefficients.csv`; edited values are reported.
    Rural rows list C by soil type. **Use traced** sets a row's percent from a
    **Measure → Area** outline, or a flow segment's length from **Measure → Distance**.
-   **Recognize land cover…** opens the Land cover window, which fills this table.
+   **Recognize land cover…** opens the Land cover window, which fills this table;
+   with recognized land cover the rows' **Use traced** buttons are hidden, since
+   the recognized polygons already set every percent.
    The hydrologic soil group sets the curve numbers (composite CN).
 4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2, 100 ft
    default limit), shallow concentrated (paved/unpaved) and channel (Manning n,
-   hydraulic radius). Minimum 5 min; optional override with a reason.
+   hydraulic radius). Minimum 5 min; optional override with a reason. The path runs
+   from the most distant point of the drainage area to the culvert inlet. With
+   segments traced by **Use traced**, the step says whether the path reaches the
+   inlet (within 25 ft / 7.6 m, or 5% of the drainage area's size if larger) and
+   warns when it does not.
 5. **Design storm** – **Get NOAA rainfall for this site** downloads the Atlas 14
    intensity and depth tables for the culvert location into `data/rainfall/`
    (needs internet; sends only the coordinates). Or choose an intensity table and optional depth table from
@@ -381,8 +391,9 @@ Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalcu
    when it differs from the road class default), P2 and intensity override.
 6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
    Q = Ku·(Cf·C)·i·A with the substituted values and any warnings.
-7. **Culvert** – **Place culvert on map** (or Drainage → Place culvert) fills length,
-   slope, inlet invert and road elevation from LiDAR (see below). Then length, slope,
+7. **Culvert** – sizing only. It shows the length, slope, inlet invert and road
+   elevation filled from LiDAR when the culvert was placed in step 2 (see below);
+   **Move culvert** places it again and keeps you in step 7. Then length, slope,
    inlet invert, road low point and (optional)
    subgrade shoulder elevation, type (round concrete, round metal, concrete box),
    inlet, 1–6 barrels and tailwater (typed, or normal depth in the downstream
@@ -446,10 +457,10 @@ impervious cover are separated.
 
 ### Elevation (LiDAR)
 
-**Place culvert on map** (step 7) or **Drainage → Place culvert** (Alt+Shift+V): the
+**Place culvert on map** (step 2) or **Drainage → Place culvert** (Alt+Shift+V): the
 culvert, land cover and Layers windows are hidden so the whole map is free; click the
 culvert inlet (upstream end), then the outlet across the road. The windows come back
-(also on Esc) and step 7 shows the filled, highlighted fields. The outlet becomes the culvert location and step 7
+(also on Esc) on step 2 (or step 7 when moving the culvert from there). The outlet becomes the culvert location and step 7
 fills in from bare-earth LiDAR along the line:
 
 - **Length** – horizontal distance from inlet to outlet.
@@ -462,7 +473,7 @@ The values are marked not surveyed, warnings appear when the line seems backward
 crosses no embankment, and the report states that they came from LiDAR. Edit them, or
 tick *Elevations are surveyed* after a survey. **Fill elevations from LiDAR** repeats it.
 
-**Suggest location (lowest point)** in step 7 finds the lowest LiDAR ground inside
+**Suggest location (lowest point)** in step 2 finds the lowest LiDAR ground inside
 the traced drainage area (a 3 × 3-cell mean, so one noisy cell does not decide), marks
 it with a red star and draws a dashed 66 ft (20 m) culvert from there toward the
 lowest ground nearby, preferring directions that leave the drainage area. **Use
@@ -487,7 +498,7 @@ traced** in step 4, and gives the drainage area's elevation range in the report.
 ### Storm drain pipes
 
 Step 7 can design a **storm drain pipe** instead of a culvert: choose *Storm drain
-pipe* at the top of the step. The pipe carries the design peak flow Q from steps 1–6,
+pipe* at the top of step 2. The pipe carries the design peak flow Q from steps 1–6,
 i.e. the runoff of the traced drainage area at the design point. Use **Suggest
 location (lowest point)** for the drainage area's lowest ground, or **Place pipe on
 map** for a point of your choice (upstream end, then downstream end); the inlet

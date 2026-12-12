@@ -358,7 +358,12 @@ Historical review suggested checking conflicting embedded and sidecar georeferen
   `onPolygon(type, points, crs)`. `ImageMap.landCover` draws the polygons under
   the dashed drainage outline. The `culvert` tool takes two clicks (inlet, outlet)
   and calls `onPolygon("culvert", …)`; `CulvertPanel.setCulvertLine()` stores the
-  line, sets the outlet and fills step 7, and `ImageMap.culvertLine` draws it.
+  line, sets the outlet and fills step 7's LiDAR fields, and `ImageMap.culvertLine`
+  draws it. Placement and the culvert/storm drain choice live in step 2 (the design
+  point comes before the drainage area and Tc); placing returns to step 2 unless the
+  user moved the culvert from step 7. `updateFlowPathCheck()` compares the ends of
+  segments traced in step 4 (kept on each row as `tracedPath`, not saved) with the
+  culvert inlet.
 - The project folder defaults to the application folder (`data/`, `reference/`,
   `output/`), or `sample-project/` until `data/rainfall/` exists. A project's own
   `reference/` folder overrides the application's.

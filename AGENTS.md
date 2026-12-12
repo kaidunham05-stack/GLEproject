@@ -178,6 +178,9 @@
   come only from the reference CSVs (`curve_numbers.csv` from TR-55), and land cover
   without a listed value is reported, never estimated. Keep land cover clipped to
   the drainage area with no overlaps (the newer polygon wins).
+- The culvert (design point) is placed in step 2, before the drainage area and Tc;
+  step 7 only sizes it and offers Move culvert. Step 4 warns when traced flow-path
+  segments do not reach the culvert inlet.
 - Drainage → Place culvert (Alt+Shift+V) fills step 7 from LiDAR (WI DNR service,
   Dane 2017 county LiDAR, NAVD88 ft). LiDAR-derived values stay marked "not
   surveyed" and are stated as such in the report; never present them as surveyed.

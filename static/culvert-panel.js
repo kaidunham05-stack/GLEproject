@@ -10,8 +10,9 @@ import {polygonArea} from "./measurements.js";
 import {convertValue, measuredLength, roundForInput, unitLabel} from "./culvert-units.js";
 import {explainError} from "./culvert-messages.js";
 
-const STEPS = ["Project", "Drainage area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Culvert or pipe", "Report"];
+const STEPS = ["Project", "Location & area", "Land cover", "Time of concentration", "Design storm", "Peak flow", "Culvert or pipe", "Report"];
 const PEAK_STEP = 5;
+const LOCATION_STEP = 1;
 const CULVERT_STEP = 6;
 const REPORT_STEP = 7;
 const CULVERT_FIELDS = ["length", "slope", "inletInvert", "roadElevation", "shoulderElevation", "barrels", "material", "inletEdge", "size", "tailwaterMethod", "tailwater", "channelWidth", "channelSideSlope", "channelSlope", "channelN"];
@@ -158,24 +159,40 @@ export class CulvertPanel extends HTMLElement {
                 <p class="hint" data-role="saved-hint" hidden>Saved inputs found in this folder. <button type="button" data-action="load-saved">Load saved inputs</button></p>
             </section>
             <section data-panel="1" hidden>
-                <h3>2 · Drainage area and culvert location</h3>
-                <p class="hint">Trace the watershed with <b>Drainage → Trace drainage area</b> (Alt+Shift+W): click around the area that drains to the culvert and press Enter. It is captured here automatically. You can also outline it with <b>Measure → Area</b> and press <b>Use measured area</b> before pressing Esc. Use a projected CRS in metres or feet.</p>
-                <div class="culvert-actions">
-                    <button type="button" data-action="use-measured">Use measured area</button>
-                    <button type="button" data-action="use-point">Use last clicked point as culvert</button>
+                <h3>2 · Culvert location and drainage area</h3>
+                <p class="hint">The culvert is the design point: the drainage area is the land that drains to it, and the time of concentration (step 4) is measured to it. Place it first, then trace the area that drains to it. Use a projected CRS in metres or feet.</p>
+                <div class="culvert-actions culvert-structure" role="radiogroup" aria-label="What to design">
+                    <label class="culvert-check"><input type="radio" name="structure" value="culvert" checked> Culvert under a road (FHWA HDS-5)</label>
+                    <label class="culvert-check"><input type="radio" name="structure" value="stormDrain"> Storm drain pipe (Manning, WisDOT FDM 13-25)</label>
                 </div>
-                <p data-role="watershed-status" class="culvert-readout">No watershed polygon captured.</p>
-                <p data-role="outlet-status" class="culvert-readout">No culvert location set.</p>
+                <fieldset class="culvert-group">
+                    <legend data-role="location-legend">Culvert location</legend>
+                    <div class="culvert-actions">
+                        <button type="button" class="culvert-primary" data-action="place-culvert" data-role="place-button" title="Drainage → Place culvert (Alt+Shift+V). Other windows are hidden while you click and come back afterwards.">Place culvert on map</button>
+                        <button type="button" data-action="suggest-culvert" title="Find the lowest ground in the traced drainage area and suggest a culvert there">Suggest location (lowest point)</button>
+                    </div>
+                    <p class="hint" data-role="place-hint">Click the inlet (upstream end), then the outlet across the road. Or trace the drainage area below first and let the tool suggest a location at its lowest ground. Length, slope and elevations fill in from Dane County LiDAR; check them in step 7.</p>
+                    <div data-role="suggestion" class="culvert-suggestion" hidden></div>
+                    <p data-role="outlet-status" class="culvert-readout">No culvert location set.</p>
+                </fieldset>
+                <fieldset class="culvert-group">
+                    <legend>Drainage area</legend>
+                    <p class="hint">Trace the area that drains to the culvert with <b>Drainage → Trace drainage area</b> (Alt+Shift+W): click around it and press Enter. It is captured here automatically. You can also outline it with <b>Measure → Area</b> and press <b>Use measured area</b> before pressing Esc.</p>
+                    <div class="culvert-actions">
+                        <button type="button" data-action="use-measured">Use measured area</button>
+                    </div>
+                    <p data-role="watershed-status" class="culvert-readout">No watershed polygon captured.</p>
                 <fieldset class="culvert-choice">
                     <legend>Drainage area source</legend>
                     <label><input type="radio" name="areaSource" value="measured" checked> Measured polygon</label>
                     <label><input type="radio" name="areaSource" value="manual"> Enter area</label>
                 </fieldset>
                 <label>Drainage area (<span data-unit="area"></span>) <input name="area" inputmode="decimal" data-quantity="area" title="Total contributing drainage area. Rational Method is recommended below about 200 ac (80 ha)." disabled></label>
+                </fieldset>
             </section>
             <section data-panel="2" hidden>
                 <h3>3 · Land cover and runoff coefficient</h3>
-                <p class="hint">Percent of the drainage area for each surface. Defaults are midpoints of the HEC-22 Table 3-1 ranges; edit C to suit the site. <b>Drainage → Land cover…</b> (Alt+Shift+C) recognizes the land cover from the imagery and fills this table. To trace one surface by hand, outline it with <b>Measure → Area</b>, then press <b>Use traced</b> on its row.</p>
+                <p class="hint">Percent of the drainage area for each surface. Defaults are midpoints of the HEC-22 Table 3-1 ranges; edit C to suit the site. <b>Drainage → Land cover…</b> (Alt+Shift+C) recognizes the land cover from the imagery and fills this table.<span data-role="trace-surface-hint"> To trace one surface by hand, outline it with <b>Measure → Area</b>, then press <b>Use traced</b> on its row.</span></p>
                 <div class="culvert-actions"><button type="button" data-action="open-land-cover">Recognize land cover…</button><label class="culvert-compact">Hydrologic soil group <select name="hsg" title="Soil group for the curve numbers (TR-55). No soils data is loaded, so one group is used for the whole area."><option value="">Not set</option><option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option></select></label></div>
                 <p data-role="land-cover-map" class="culvert-readout" hidden></p>
                 <table class="culvert-table"><thead><tr><th>Surface</th><th title="Runoff coefficient (0–1)">C</th><th>% of area</th><th></th></tr></thead><tbody data-role="land-cover"></tbody></table>
@@ -183,7 +200,8 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="3" hidden>
                 <h3>4 · Time of concentration (NRCS TR-55)</h3>
-                <p class="hint">List flow-path segments from the top of the watershed to the culvert. Sheet flow ≤ 100 ft (30 m), then shallow concentrated, then channel flow. To trace a segment, use <b>Measure → Distance</b>, then press <b>Use traced</b> on its row.</p>
+                <p class="hint">The flow path runs from the hydraulically most distant point of the drainage area to the culvert inlet placed in step 2 (shown on the map). List its segments in order: sheet flow ≤ 100 ft (30 m), then shallow concentrated, then channel flow; the last segment ends at the inlet. To trace a segment, use <b>Measure → Distance</b>, then press <b>Use traced</b> on its row.</p>
+                <p data-role="flow-path-check" class="culvert-readout"></p>
                 <table class="culvert-table"><thead><tr><th>Type</th><th>Length (<span data-unit="length"></span>)</th><th title="Rise over run, e.g. 0.02 for 2%">Slope</th><th>Details</th><th></th></tr></thead><tbody data-role="segments"></tbody></table>
                 <div class="culvert-actions"><button type="button" data-action="add-segment">Add segment</button></div>
                 <details>
@@ -219,18 +237,12 @@ export class CulvertPanel extends HTMLElement {
             </section>
             <section data-panel="6" hidden>
                 <h3 data-role="structure-heading">7 · Size the culvert (FHWA HDS-5)</h3>
-                <div class="culvert-actions culvert-structure" role="radiogroup" aria-label="What to design">
-                    <label class="culvert-check"><input type="radio" name="structure" value="culvert" checked> Culvert under a road (FHWA HDS-5)</label>
-                    <label class="culvert-check"><input type="radio" name="structure" value="stormDrain"> Storm drain pipe (Manning, WisDOT FDM 13-25)</label>
-                </div>
                 <fieldset class="culvert-group">
                     <legend data-role="crossing-legend">Crossing and elevations</legend>
                     <div class="culvert-actions">
-                        <button type="button" class="culvert-primary" data-action="place-culvert" title="Drainage → Place culvert (Alt+Shift+V). Other windows are hidden while you click and come back afterwards.">Place culvert on map</button>
-                        <button type="button" data-action="suggest-culvert" title="Find the lowest ground in the traced drainage area and suggest a culvert there">Suggest location (lowest point)</button>
-                        <span class="hint" data-role="place-hint">Click the inlet (upstream end), then the outlet across the road, or let the tool suggest a location from the lowest ground in the drainage area. The elevations below fill in from Dane County LiDAR.</span>
+                        <button type="button" data-action="place-culvert" data-role="move-button" title="Click the inlet, then the outlet again. The drainage area is kept; check that it still drains to the new location.">Move culvert</button>
+                        <span class="hint" data-role="placed-hint">The culvert placed in step 2. Check the values filled from LiDAR and edit them if you have survey data.</span>
                     </div>
-                    <div data-role="suggestion" class="culvert-suggestion" hidden></div>
                     <div data-role="elevation-readout" class="culvert-readout" hidden></div>
                     <div class="culvert-row">
                         <label>Inlet invert elevation (<span data-unit="length"></span>) <input name="culvert-inletInvert" inputmode="decimal" data-quantity="length" title="Elevation of the inside bottom of the culvert at its upstream end. Filled from LiDAR ground at the inlet."></label>
@@ -253,7 +265,7 @@ export class CulvertPanel extends HTMLElement {
                         <label>Pipe material <select name="pipe-material"></select></label>
                         <label>Diameter <select name="pipe-size" title="Automatic picks the smallest size that meets the criteria; choose a size to check it"></select></label>
                     </div>
-                    <p class="hint">The pipe carries the design peak flow Q from steps 1–6 for the drainage area that drains to the design point: the lowest point (Suggest location) or a point you place. The slope comes from the field above (LiDAR when placed). Sized by Manning's equation flowing full: the smallest listed pipe that carries Q, runs no more than 0.8 full and keeps at least 2.5 ft/s.</p>
+                    <p class="hint">The pipe carries the design peak flow Q from steps 1–6 for the drainage area that drains to the design point placed in step 2 (the lowest point from Suggest location, or a point you place). The slope comes from the field above (LiDAR when placed). Sized by Manning's equation flowing full: the smallest listed pipe that carries Q, runs no more than 0.8 full and keeps at least 2.5 ft/s.</p>
                 </fieldset>
                 <fieldset class="culvert-group" data-structure="culvert">
                     <legend>Pipe</legend>
@@ -531,14 +543,35 @@ export class CulvertPanel extends HTMLElement {
         this.query('[data-role="structure-heading"]').textContent = pipe ? "7 · Size the storm drain pipe (Manning's equation)" : "7 · Size the culvert (FHWA HDS-5)";
         this.query('[data-role="crossing-legend"]').textContent = pipe ? "Location, inverts and slope" : "Crossing and elevations";
         this.query('[data-role="size-button"]').textContent = pipe ? "Size Pipe" : "Size Culvert";
-        this.query('[data-action="place-culvert"]').textContent = pipe ? "Place pipe on map" : "Place culvert on map";
-        this.query('[data-role="place-hint"]').textContent = pipe ? "Click the pipe's upstream end at the design point, then its downstream end, or let the tool suggest the drainage area's lowest point. The inlet invert, length and slope fill in from Dane County LiDAR." : "Click the inlet (upstream end), then the outlet across the road, or let the tool suggest a location from the lowest ground in the drainage area. The elevations below fill in from Dane County LiDAR.";
+        this.query('[data-role="location-legend"]').textContent = pipe ? "Pipe location (design point)" : "Culvert location";
+        this.query('[data-role="place-hint"]').textContent = pipe ? "Click the pipe's upstream end at the design point, then its downstream end. Or trace the drainage area below first and let the tool suggest its lowest point. The inlet invert, length and slope fill in from Dane County LiDAR; check them in step 7." : "Click the inlet (upstream end), then the outlet across the road. Or trace the drainage area below first and let the tool suggest a location at its lowest ground. Length, slope and elevations fill in from Dane County LiDAR; check them in step 7.";
+        this.updatePlacementButtons();
 
         for (const warning of this.querySelectorAll('[data-role="elevation-readout"] [data-road-warning]')) {
 
             warning.hidden = pipe;
 
         }
+
+        this.showWatershed();
+
+    }
+
+    /**
+     * Step 2 places the culvert; once placed, both steps 2 and 7 offer to move it.
+     */
+    updatePlacementButtons() {
+
+        const noun = this.structure === "stormDrain" ? "pipe" : "culvert";
+        const placed = Boolean(this.culvertLine);
+
+        for (const role of ["place-button", "move-button"]) {
+
+            this.query(`[data-role="${role}"]`).textContent = placed ? `Move ${noun}` : `Place ${noun} on map`;
+
+        }
+
+        this.query('[data-role="placed-hint"]').textContent = placed ? `The ${noun} placed in step 2. Check the values filled from LiDAR below and edit them if you have survey data.` : `No ${noun} placed yet. Place it in step 2 so the length, slope and elevations fill in from LiDAR, or type them below.`;
 
     }
 
@@ -754,6 +787,7 @@ export class CulvertPanel extends HTMLElement {
         trace.dataset.action = "trace-surface";
         trace.textContent = "Use traced";
         trace.title = "Set this percent from the polygon outlined with Measure → Area";
+        trace.hidden = Boolean(this.landCoverMap);
         removeCell.append(trace, " ", remove);
         row.dataset.source = source ?? (entry && Number(coefficient.value) === entry.typical ? entry.source : "Entered by user");
         row.append(surfaceCell, coefficientCell, percentCell, removeCell);
@@ -900,7 +934,11 @@ export class CulvertPanel extends HTMLElement {
 
         }
 
-        outlet.textContent = this.outlet ? `Culvert location: X ${format(this.outlet.x, 2)}, Y ${format(this.outlet.y, 2)} (${this.outlet.crs})${this.culvertLine ? " · outlet end of the placed culvert" : ""}` : "No culvert location set.";
+        const noun = this.structure === "stormDrain" ? "Pipe" : "Culvert";
+        const length = this.field("culvert-length").value;
+        const slope = Number(this.field("culvert-slope").value);
+        const barrel = this.culvertLine && length !== "" && Number.isFinite(slope) ? ` · length ${length} ${unitLabel("length", this.unitSystem)}, slope ${(slope * 100).toFixed(2)}% (see step 7)` : "";
+        outlet.textContent = this.outlet ? `${noun} location: X ${format(this.outlet.x, 2)}, Y ${format(this.outlet.y, 2)} (${this.outlet.crs})${this.culvertLine ? " · outlet end of the placed line" : ""}${barrel}` : `No ${noun.toLowerCase()} location set.`;
 
     }
 
@@ -994,6 +1032,15 @@ export class CulvertPanel extends HTMLElement {
 
         if (this.landCoverMap) status.textContent = `Land cover map: ${this.landCoverMap.polygons.length} polygons recognized from the imagery (shown on the map and in the report). Editing a row's percent here does not change the map.`;
 
+        // Recognized land cover already measures every surface, so hand tracing is not offered.
+        this.query('[data-role="trace-surface-hint"]').hidden = Boolean(this.landCoverMap);
+
+        for (const button of this.querySelectorAll('[data-action="trace-surface"]')) {
+
+            button.hidden = Boolean(this.landCoverMap);
+
+        }
+
     }
 
     traceSurface(row) {
@@ -1019,6 +1066,63 @@ export class CulvertPanel extends HTMLElement {
 
     }
 
+    /**
+     * Say whether the segments traced on the map reach the culvert inlet. Tc is measured to
+     * the design point, so a path ending elsewhere gives the wrong Tc. Within 25 ft (7.6 m),
+     * or 5% of the drainage area's size if larger, counts as reaching it.
+     */
+    updateFlowPathCheck() {
+
+        const check = this.query('[data-role="flow-path-check"]');
+        const target = this.culvertLine ? {point: this.culvertLine.inlet, crs: this.culvertLine.crs} : this.outlet ? {point: [this.outlet.x, this.outlet.y], crs: this.outlet.crs} : null;
+        const traced = [...this.querySelectorAll('[data-role="segments"] tr')].map((row) => row.tracedPath).filter((path) => path && path.crs === target?.crs);
+        check.classList.remove("culvert-warning");
+
+        if (!target) {
+
+            check.textContent = "No culvert placed yet. Place it in step 2 so the flow path has its end point.";
+
+            return;
+
+        }
+
+        if (!traced.length) {
+
+            check.textContent = "Trace the segments on the map to check that the flow path reaches the culvert inlet.";
+
+            return;
+
+        }
+
+        const crsUnits = traced[0].crsUnits;
+        const ends = traced.flatMap((path) => [path.points[0], path.points.at(-1)]);
+        const nearest = Math.min(...ends.map((end) => measuredLength([end, target.point], crsUnits, "SI")));
+        const metersPerUnit = measuredLength([[0, 0], [1, 0]], crsUnits, "SI");
+        const size = this.watershed.polygon && this.watershed.crs === target.crs ? Math.sqrt(Math.abs(polygonArea(this.watershed.polygon))) * metersPerUnit : 0;
+        const tolerance = Math.max(7.62, 0.05 * size);
+
+        if (!Number.isFinite(nearest)) {
+
+            check.textContent = "";
+
+            return;
+
+        }
+
+        if (nearest <= tolerance) {
+
+            check.textContent = "✓ The traced flow path reaches the culvert inlet.";
+
+            return;
+
+        }
+
+        const distance = convertValue(nearest, "length", "SI", this.unitSystem);
+        check.classList.add("culvert-warning");
+        check.textContent = `None of the traced segments ends at the culvert inlet: the nearest end is ${format(distance, 0)} ${unitLabel("length", this.unitSystem)} away. The flow path must end at the inlet, or Tc is measured to the wrong point. Trace the last segment to the inlet, or move the culvert in step 2.`;
+
+    }
+
     traceSegment(row) {
 
         const state = this.ports.mapState();
@@ -1032,6 +1136,8 @@ export class CulvertPanel extends HTMLElement {
         if (length === null) return this.message("Choose a projected map CRS in metres or feet to trace lengths.", "warning");
 
         row.querySelector('[name="segmentLength"]').value = length.toFixed(0);
+        row.tracedPath = {points: measurement.points.map((point) => [point[0], point[1]]), crs: state.crs, crsUnits: state.crsUnits};
+        this.updateFlowPathCheck();
         this.markChanged();
         this.message(`Traced segment length: ${length.toFixed(0)} ${unitLabel("length", this.unitSystem)}.`);
         const ends = [measurement.points[0], measurement.points.at(-1)].map((point) => [point[0], point[1]]);
@@ -1059,10 +1165,13 @@ export class CulvertPanel extends HTMLElement {
         this.culvertLine = {inlet: [inlet[0], inlet[1]], outlet: [outlet[0], outlet[1]], crs};
         this.outlet = {x: outlet[0], y: outlet[1], crs};
         this.ports.showCulvert(this.culvertLine);
+        this.updatePlacementButtons();
         this.markChanged();
         this.showWatershed();
-        this.showStep(CULVERT_STEP);
+        // Placing belongs to step 2; moving it from step 7 keeps the user there.
+        this.showStep(this.step === CULVERT_STEP ? CULVERT_STEP : LOCATION_STEP);
         await this.fillElevations();
+        this.updateFlowPathCheck();
 
     }
 
@@ -1124,7 +1233,8 @@ export class CulvertPanel extends HTMLElement {
             }
 
             this.markChanged();
-            this.message(result.downloaded ? `Downloaded the county LiDAR for this site (${result.downloaded}) and filled the culvert elevations.` : "Filled the culvert elevations from the LiDAR.", result.warnings.length ? "warning" : "");
+            this.showWatershed();
+            this.message(result.downloaded ? `Downloaded the county LiDAR for this site (${result.downloaded}) and filled the culvert elevations (step 7).` : "Filled the culvert elevations from the LiDAR (step 7).", result.warnings.length ? "warning" : "");
 
         } catch (error) {
 
@@ -1220,6 +1330,30 @@ export class CulvertPanel extends HTMLElement {
 
     }
 
+    /**
+     * Forget the placed culvert and the LiDAR values filled from it.
+     */
+    clearPlacement() {
+
+        this.dismissSuggestion();
+        this.elevationGeneration++;
+        this.culvertLine = null;
+        this.outlet = null;
+        this.elevationSource = "";
+        this.ports.showCulvert(null);
+
+        for (const name of ["culvert-inletInvert", "culvert-roadElevation", "culvert-length", "culvert-slope"]) {
+
+            this.field(name).value = "";
+
+        }
+
+        this.query('[data-role="elevation-readout"]').hidden = true;
+        this.updatePlacementButtons();
+        this.updateFlowPathCheck();
+
+    }
+
     dismissSuggestion() {
 
         this.suggestion = null;
@@ -1236,19 +1370,6 @@ export class CulvertPanel extends HTMLElement {
 
         this.dismissSuggestion();
         await this.setCulvertLine(suggestion.inlet, suggestion.outlet, suggestion.crs);
-
-    }
-
-    usePoint() {
-
-        const state = this.ports.mapState();
-
-        if (!state?.lastPoint) return this.message("Click the proposed crossing on the map first (a plain left-click), then press this button.", "warning");
-
-        this.outlet = {x: state.lastPoint[0], y: state.lastPoint[1], crs: state.crs};
-        this.markChanged();
-        this.showWatershed();
-        this.message("Culvert location set from the last clicked point.");
 
     }
 
@@ -1392,6 +1513,7 @@ export class CulvertPanel extends HTMLElement {
         this.updatePipeChoices();
         this.field("pipe-size").value = pipe.diameter ? String(pipe.diameter) : "auto";
         this.updateStructure();
+        this.updateFlowPathCheck();
         this.updateUnitLabels();
         this.updateLandCoverTotal();
         this.markChanged();
@@ -1443,10 +1565,9 @@ export class CulvertPanel extends HTMLElement {
             "use-suggestion": () => this.useSuggestion(),
             "dismiss-suggestion": () => this.dismissSuggestion(),
             "open-land-cover": () => this.dispatchEvent(new CustomEvent("open-land-cover", {bubbles: true})),
-            "use-point": () => this.usePoint(),
             "add-land-cover": () => { this.addLandCoverRow({key: this.options.runoffCoefficients[0]?.key, percent: 0}); this.updateLandCoverTotal(); this.markChanged(); },
             "add-segment": () => { this.addSegment({type: "channel"}); this.markChanged(); },
-            "remove-row": () => { event.target.closest("tr").remove(); this.updateLandCoverTotal(); this.markChanged(); },
+            "remove-row": () => { event.target.closest("tr").remove(); this.updateLandCoverTotal(); this.updateFlowPathCheck(); this.markChanged(); },
             "trace-surface": () => this.traceSurface(event.target.closest("tr")),
             "trace-segment": () => this.traceSegment(event.target.closest("tr")),
             noaa: () => this.getRainfall(),
@@ -1601,7 +1722,7 @@ export class CulvertPanel extends HTMLElement {
     resetStep() {
 
         const resets = {
-            1: () => { this.watershed = {polygon: null, crs: null, crsUnits: null}; this.ports.showWatershed(null); this.outlet = null; this.field("area").value = ""; this.showWatershed(); },
+            1: () => { this.watershed = {polygon: null, crs: null, crsUnits: null}; this.ports.showWatershed(null); this.clearPlacement(); this.field("area").value = ""; this.showWatershed(); },
             2: () => { this.query('[data-role="land-cover"]').replaceChildren(); this.addDefaultLandCover(); this.landCoverMap = null; this.ports.showLandCover(null); this.showLandCoverMap(); },
             3: () => { this.query('[data-role="segments"]').replaceChildren(); this.addSegment({type: "sheet", length: 100, slope: 0.02, n: 0.24}); this.field("tcOverride").value = ""; this.field("tcReason").value = ""; },
             4: () => { const road = this.options.roadTypes.find((entry) => entry.key === this.field("roadType").value); this.field("returnPeriod").value = road?.returnPeriod ?? 25; this.field("returnPeriodReason").value = ""; this.field("p2Depth").value = ""; this.field("intensityOverride").value = ""; this.field("intensityReason").value = ""; },

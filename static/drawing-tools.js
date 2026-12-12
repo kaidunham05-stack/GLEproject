@@ -185,7 +185,7 @@ export class DrawingTools {
             const [inlet, outlet] = this.measurement.points.map((vertex) => [vertex[0], vertex[1]]);
             const crs = this.mapInfo().definition;
             this.deactivate();
-            this.status("Culvert placed (inlet → outlet) · Elevations fill in step 7 of the culvert workflow");
+            this.status("Culvert placed (inlet → outlet) · Step 2 of the culvert workflow shows it; its elevations fill in step 7");
             this.onPolygon("culvert", [inlet, outlet], crs);
 
             return;

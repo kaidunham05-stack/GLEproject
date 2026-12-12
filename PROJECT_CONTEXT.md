@@ -131,6 +131,11 @@ Done (Kai and Aden, 2026-12-08, branches `culvert-sizing` and `tracing-land-cove
   drainage area's Q by Manning's equation (WisDOT FDM 13-25); design point from the
   lowest point or a placed pipe.
 
+- **Workflow order** (2026-12-12, Aden): the culvert is placed in step 2 ("Location &
+  area") before the drainage area and Tc; step 7 is sizing only with Move culvert;
+  step 4 checks that traced flow-path segments reach the culvert inlet. Step 3 hides
+  Use traced when recognized land cover is applied.
+
 Next, in order:
 
 1. Fill `reference/criteria/design_criteria.csv` and confirm C values from WisDOT FDM Chapter 13 or the course textbook.
