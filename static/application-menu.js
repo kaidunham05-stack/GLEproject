@@ -20,14 +20,15 @@ export class ApplicationMenu extends HTMLElement {
             if ((!controlShortcut && !altShortcut) || event.repeat || dialogOpen || event.defaultPrevented) return;
 
             const key = event.key.toLowerCase();
-            const commands = altShortcut ? {a: "select-layer-items", d: "select-none", p: "add-point", l: "add-polyline"} : event.shiftKey ? {w: "close-document"} : {n: "new-document", o: "open-document", s: "save-document", a: "select-document-items"};
+            const commands = altShortcut ? {a: "select-layer-items", d: "select-none", p: "add-point", l: "add-polyline", w: "trace-drainage", c: "open-land-cover", v: "place-culvert"} : event.shiftKey ? {w: "close-document"} : {n: "new-document", o: "open-document", s: "save-document", a: "select-document-items"};
             const command = commands[key];
             const editingText = event.target?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 
             if (!command || (key === "a" && controlShortcut && editingText)) return;
 
             const button = this.querySelector(`#${command}`);
-            const parentDisabled = command.startsWith("add-") && this.querySelector("#add-button")?.disabled;
+            const parent = command.startsWith("add-") ? "#add-button" : ["trace-drainage", "open-land-cover", "place-culvert"].includes(command) ? "#drainage-button" : null;
+            const parentDisabled = parent && this.querySelector(parent)?.disabled;
 
             if (!button || button.disabled || parentDisabled) return;
 

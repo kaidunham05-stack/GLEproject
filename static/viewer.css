@@ -88,6 +88,11 @@ h2 { font-size: 0.92rem; font-weight: 650; }
 #import-workspace { width: auto; }
 #new-document-folder { overflow-wrap: anywhere; }
 
+/* Fixed rows keep the map full height when a browser extension adds elements to the page. */
+body > header { grid-row: 1; }
+
+body > main { grid-row: 2; }
+
 .workspace {
     display: block;
     min-height: 0;
@@ -439,7 +444,7 @@ feature-editor [data-role="features-table"] tr.is-dirty { background: #fff8db; }
 
 .document-actions #export-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
 .document-actions #export-button:hover:not(:disabled), .document-actions:has(#export-menu:popover-open) #export-button { background: #e1eff6; }
-#export-menu { position: fixed; inset: 35px auto auto min(287px, max(10px, calc(100vw - 275px))); margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#export-menu { position: fixed; inset: 35px auto auto min(444px, max(10px, calc(100vw - 275px))); margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
 #export-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #export-menu button:hover:not(:disabled) { background: #e1eff6; }
 #export-menu .hint { margin: 8px 12px; }
@@ -450,3 +455,98 @@ feature-editor [data-role="features-table"] tr.is-dirty { background: #fff8db; }
 #edit-menu { position: fixed; inset: 35px auto auto 58px; margin: 0; padding: 5px; min-width: 200px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
 #edit-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
 #edit-menu button:hover:not(:disabled) { background: #e1eff6; }
+
+/* Drainage menu (trace the drainage area, land cover), matching the Measure and Export menus. */
+.document-actions #drainage-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
+.document-actions #drainage-button:hover:not(:disabled), .document-actions:has(#drainage-menu:popover-open) #drainage-button { background: #e1eff6; }
+#drainage-menu { position: fixed; inset: 35px auto auto 287px; margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#drainage-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
+#drainage-menu button:hover, #drainage-menu button[aria-checked="true"] { background: #e1eff6; }
+
+/* Culvert menu, matching the Measure and Export menus. */
+.document-actions #culvert-button { border: 0; border-radius: 2px; background: transparent; box-shadow: none; padding: 4px 8px; }
+.document-actions #culvert-button:hover:not(:disabled), .document-actions:has(#culvert-menu:popover-open) #culvert-button { background: #e1eff6; }
+#culvert-menu { position: fixed; inset: 35px auto auto 375px; margin: 0; padding: 5px; min-width: 245px; max-width: calc(100vw - 20px); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); box-shadow: 0 5px 20px #17394d26; }
+#culvert-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; text-align: left; background: transparent; }
+#culvert-menu button:hover { background: #e1eff6; }
+#culvert-menu .hint { margin: 8px 12px; }
+
+/* Culvert design workflow (non-modal so the map stays usable for Measure → Area). */
+culvert-panel dialog.culvert-dialog { position: fixed; inset: 46px 12px auto auto; margin: 0; z-index: 40; width: min(860px, calc(100vw - 24px)); max-height: calc(100dvh - 58px); padding: 0; display: none; overflow: hidden; }
+culvert-panel dialog.culvert-dialog[open] { display: flex; flex-direction: column; }
+.culvert-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); cursor: move; touch-action: none; }
+.culvert-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); min-height: 0; flex: 1; }
+.culvert-steps { border-right: 1px solid var(--line); background: #f6f9fb; overflow: auto; }
+.culvert-steps ol { list-style: none; margin: 0; padding: 8px 6px; }
+.culvert-steps button { width: 100%; display: grid; grid-template-columns: 22px 1fr 18px; align-items: center; gap: 6px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.culvert-steps button:hover { background: #dceff7; }
+.culvert-steps button.is-current { background: var(--accent); color: #fff; }
+.culvert-steps .step-number { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid currentColor; font-size: 0.75rem; }
+.culvert-steps .step-state { font-weight: 700; text-align: center; }
+.culvert-steps button.has-warning:not(.is-current) .step-state { color: #8a6100; }
+.culvert-content { padding: 12px 16px; overflow: auto; min-height: 0; }
+.culvert-content h3 { margin: 0 0 8px; font-size: 1rem; }
+.culvert-content h4 { margin: 12px 0 4px; font-size: 0.86rem; }
+.culvert-content label { display: block; margin: 6px 0; font-size: 0.86rem; }
+.culvert-content label > input:not([type="radio"]):not([type="checkbox"]), .culvert-content label > select, .culvert-content textarea { display: block; width: 100%; margin-top: 2px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font: inherit; }
+.culvert-content input:disabled { opacity: 0.55; }
+.culvert-inline { display: flex; gap: 6px; margin-top: 2px; }
+.culvert-inline input { flex: 1; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); }
+.culvert-row { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.culvert-row > label { flex: 1 1 180px; }
+.culvert-content label.culvert-check { display: flex; gap: 6px; align-items: center; }
+.culvert-choice { display: flex; gap: 14px; flex-wrap: wrap; margin: 8px 0; padding: 4px 8px 6px; border: 1px solid var(--line); border-radius: 6px; }
+.culvert-choice legend { font-size: 0.8rem; color: var(--muted); padding: 0 4px; }
+.culvert-choice label { display: flex; gap: 5px; align-items: center; margin: 0; }
+.culvert-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; margin: 4px 0; }
+.culvert-table th, .culvert-table td { padding: 3px 5px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.culvert-table th { background: #f2f6f8; font-weight: 600; }
+.culvert-table select, .culvert-table input { max-width: 100%; padding: 3px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font-size: 0.82rem; }
+.culvert-table input.culvert-number { width: 6.5em; }
+.culvert-table td[data-role="details"] > select { display: block; width: 170px; margin: 2px 0; }
+.culvert-content label.culvert-compact { display: inline-flex; gap: 4px; align-items: center; margin: 0; }
+.culvert-content button, .culvert-footer button, .culvert-link { padding: 5px 10px; border: 1px solid var(--line); border-radius: 4px; background: #f4f8fa; text-decoration: none; color: inherit; font-size: 0.86rem; }
+.culvert-content button:hover:not(:disabled), .culvert-footer button:hover:not(:disabled), .culvert-link:hover { background: #dceff7; }
+.culvert-content .culvert-primary, .culvert-link.culvert-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.culvert-content .culvert-primary:hover:not(:disabled), .culvert-link.culvert-primary:hover { background: #125a7b; }
+.culvert-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.culvert-readout { font-size: 0.84rem; margin: 4px 0; }
+.status-loaded { color: #1c6b34; font-weight: 600; }
+.status-missing-required { color: var(--warning); font-weight: 600; }
+.status-missing { color: var(--muted); }
+.culvert-result { margin-top: 6px; }
+.culvert-summary td:nth-child(2) { font-family: var(--mono); white-space: nowrap; }
+.culvert-summary td:nth-child(3) { color: var(--muted); }
+.culvert-equation { margin: 8px 0 2px; padding: 6px 10px; white-space: pre-line; font-family: var(--mono); font-size: 0.82rem; background: #f6f9fb; border-left: 3px solid var(--accent); }
+.culvert-candidates .is-selected td { background: #dceff7; font-weight: 600; }
+.culvert-row[hidden], .culvert-row > label[hidden] { display: none; }
+.culvert-answer { margin: 6px 0; font-size: 1.05rem; font-weight: 700; }
+.culvert-warning { margin: 4px 0; padding: 5px 8px; font-size: 0.82rem; background: #fff6d6; border: 1px solid #e3c35c; border-radius: 4px; color: #5c4300; }
+.culvert-error-box { margin: 4px 0; padding: 6px 8px; font-size: 0.84rem; background: #fde8e4; border: 1px solid #d98a7a; border-radius: 4px; color: #7a2412; }
+.culvert-error { color: var(--warning); font-weight: 600; }
+.culvert-stale { margin: 4px 0; font-size: 0.84rem; color: #8a6100; font-weight: 600; }
+.culvert-footer { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.culvert-message { flex: 1; min-width: 0; font-size: 0.8rem; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+.culvert-message[data-kind="error"] { color: var(--warning); font-weight: 600; }
+.culvert-message[data-kind="warning"] { color: #8a6100; }
+.culvert-content details { margin: 8px 0; font-size: 0.86rem; }
+@media (max-width: 640px) { .culvert-body { grid-template-columns: 1fr; } .culvert-steps ol { display: flex; overflow-x: auto; } .culvert-steps button { grid-template-columns: 22px auto 14px; } }
+land-cover-panel dialog.land-cover-dialog { position: fixed; inset: 46px auto auto 12px; margin: 0; z-index: 41; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 58px); padding: 0; display: none; overflow: hidden; }
+land-cover-panel dialog.land-cover-dialog[open] { display: flex; flex-direction: column; }
+.land-cover-content { flex: 1; }
+.land-cover-palette { align-items: center; }
+.land-cover-content label.culvert-compact { white-space: nowrap; }
+.land-cover-palette select { max-width: 260px; padding: 3px 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--field); font-size: 0.82rem; }
+.land-cover-swatch { display: inline-block; width: 14px; height: 14px; border: 1px solid rgba(0, 0, 0, 0.35); border-radius: 3px; vertical-align: middle; }
+.land-cover-swatch[hidden] { display: none; }
+.land-cover-table select { width: 100%; }
+.land-cover-table td:nth-child(n+3), .land-cover-table th:nth-child(n+3) { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.land-cover-table tfoot th { background: #f2f6f8; }
+.culvert-content button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.culvert-group { margin: 8px 0 10px; padding: 6px 10px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.culvert-group legend { padding: 0 4px; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.culvert-actions .hint { margin: 0; }
+.culvert-content input.culvert-filled { animation: culvert-filled 2.4s ease-out; }
+@keyframes culvert-filled { 0%, 40% { background: #fff1b8; border-color: #c99a00; } 100% { background: var(--field); } }
+.culvert-suggestion { margin: 6px 0; padding: 6px 10px; font-size: 0.84rem; background: #fdecea; border: 1px solid #e0a39c; border-radius: 4px; }
+.culvert-suggestion p { margin: 3px 0; }

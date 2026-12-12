@@ -1,0 +1,6 @@
+recognized_class,land_cover,description,source
+impervious,"Pavement, asphalt","Gray surfaces with no vegetation signal: streets, parking, drives and most roofs","Team default: roofs and pavement both have CN 98 (TR-55 Table 2-2a); retag roofs as Roofs for their HEC-22 C"
+grass,"Lawns, heavy soil: average, 2-7%","Strong near-infrared vegetation signal with a smooth texture: lawns, parks, fields","Team default for Dane County silt loams (heavy soil); change to sandy soil or another slope where it applies"
+trees,"Rural, wooded: loam soil","Weak vegetation signal with a rough canopy texture (leaf-off deciduous trees in March imagery)","Team default; leaf-off imagery under-detects trees, so check wooded areas by eye"
+bare,"Rural, cultivated: loam soil","Brown, unvegetated ground with a smooth texture: tilled fields and graded areas in March","Team default; March fields are mostly bare row-crop ground"
+water,,"Very low near-infrared over at least 1 acre: lakes and ponds","No C or CN in the reference tables; the user must assign a land cover"

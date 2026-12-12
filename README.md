@@ -344,6 +344,225 @@ An explicit world file supplies placement. A PRJ supplies the source CRS,
 followed by embedded or auxiliary metadata and a saved per-image CRS assignment
 when needed. [GDAL GeoTIFF georeferencing](https://gdal.org/en/stable/drivers/raster/gtiff.html#georeferencing)
 
+## Culvert peak flow and PDF report
+
+**Culvert → Peak flow, culvert size & report…** opens a movable workflow
+window beside the map. It implements the rainfall, time of concentration,
+Rational Method and PDF report phases of `requirements/` (Miscellaneous.md §3,
+phases 2, 3, 4 and 6) and FHWA HDS-5 culvert sizing. The **Drainage** menu traces
+the drainage area, recognizes its land cover and places the culvert, whose elevations
+come from the county LiDAR (see below). Polygon features stored in documents, soil
+maps and the NRCS peak flow method are not built yet.
+
+Steps (Back/Next, or click a step; ✓ complete, ⚠ warnings, ↻ needs recalculation):
+
+1. **Project** – name, project folder (blank = the application folder, or
+   `sample-project` until `data/rainfall/` exists), US/SI units (toggling converts
+   typed values) and road class from `reference/criteria/design_criteria.csv`.
+   The checklist shows each dataset and reference table as Loaded or Missing.
+2. **Location & area** – the culvert is the design point, so it comes first.
+   Choose *Culvert under a road* or *Storm drain pipe*, then **Place culvert on map**
+   (or Drainage → Place culvert) and click the inlet, then the outlet; length, slope,
+   inlet invert and road elevation fill in from LiDAR for step 7. Or trace the
+   drainage area first and press **Suggest location (lowest point)**. Then trace the
+   area that drains to the culvert with **Drainage → Trace drainage area** (captured
+   automatically), or draw it with **Measure → Area** and press **Use measured area**
+   before Esc, or enter the area. Once placed, the button reads **Move culvert**.
+   Use a projected CRS (EPSG:7599 for Dane County); Web Mercator is flagged.
+3. **Land cover** – percent of area per land cover. C comes from
+   `reference/hydrology/runoff_coefficients.csv`; edited values are reported.
+   Rural rows list C by soil type. **Use traced** sets a row's percent from a
+   **Measure → Area** outline, or a flow segment's length from **Measure → Distance**.
+   **Recognize land cover…** opens the Land cover window, which fills this table;
+   with recognized land cover the rows' **Use traced** buttons are hidden, since
+   the recognized polygons already set every percent.
+   The hydrologic soil group sets the curve numbers (composite CN).
+4. **Time of concentration** – NRCS TR-55 segments: sheet (n, P2, 100 ft
+   default limit), shallow concentrated (paved/unpaved) and channel (Manning n,
+   hydraulic radius). Minimum 5 min; optional override with a reason. The path runs
+   from the most distant point of the drainage area to the culvert inlet. With
+   segments traced by **Use traced**, the step says whether the path reaches the
+   inlet (within 25 ft / 7.6 m, or 5% of the drainage area's size if larger) and
+   warns when it does not.
+5. **Design storm** – **Get NOAA rainfall for this site** downloads the Atlas 14
+   intensity and depth tables for the culvert location into `data/rainfall/`
+   (needs internet; sends only the coordinates). Or choose an intensity table and optional depth table from
+   `data/rainfall/`, units confirmation, return period (a reason is required
+   when it differs from the road class default), P2 and intensity override.
+6. **Peak flow** – **Calculate Peak Flow** (Ctrl+Enter) shows A, C, Cf, Tc, i and
+   Q = Ku·(Cf·C)·i·A with the substituted values and any warnings.
+7. **Culvert** – sizing only. It shows the length, slope, inlet invert and road
+   elevation filled from LiDAR when the culvert was placed in step 2 (see below);
+   **Move culvert** places it again and keeps you in step 7. Then length, slope,
+   inlet invert, road low point and (optional)
+   subgrade shoulder elevation, type (round concrete, round metal, concrete box),
+   inlet, 1–6 barrels and tailwater (typed, or normal depth in the downstream
+   channel). **Size Culvert** picks the smallest listed size that passes, or
+   checks a chosen size, and runs the larger check storms.
+8. **Report** – title, prepared by, date and notes, then **Generate Report**.
+   Files go to `<project>/output/`: `<name>_culvert_report_<YYYY-MM-DD>.pdf`,
+   `results.csv` (Outputs.md §6.1) and
+   `watershed.geojson`.
+
+**Save project** writes the inputs to `<project>/culvert-project.json`;
+**Load saved inputs** appears when you check a folder that has one.
+
+After **Use measured area**, the drainage area stays outlined (dashed) on the map,
+even after Esc, so it is clear which area the report uses.
+
+The PDF has a summary, a site map rendered from the imagery under the measured
+area (boundary with the length of each edge, numbered vertices, area, culvert
+marker, scale bar, north arrow, legend) and a boundary dimensions table, watershed and land cover tables, step-by-step Tc,
+intensity, Cf and Q, an IDF chart with the design point, warnings, PLACEHOLDER
+reference rows, assumptions, data sources and references, with "Page X of Y",
+the date and "Prepared by" in the footer. Values are rounded as in Outputs.md §4
+for display only. The report is recalculated from the same inputs as the screen.
+
+### Drainage area and land cover
+
+**Drainage → Trace drainage area** (Alt+Shift+W): click around the area that
+drains to the culvert. The status bar shows the area in acres from the third
+click. Press Enter or click the first vertex to close; Esc cancels. The polygon
+becomes the culvert workflow's drainage area and the **Land cover** window opens.
+
+**Drainage → Land cover…** (Alt+Shift+C):
+
+1. Choose the **soil group** (A–D). No soils data is loaded yet, so one hydrologic
+   soil group is used for the whole drainage area.
+2. **Recognize land cover** reads the red, green, blue and near-infrared bands of
+   the catalog imagery inside the drainage area and classifies each cell as
+   pavement/roof, grass, trees, bare ground or water (near-infrared vegetation
+   index, canopy texture and colour, tuned on the 2024 Dane County RGBN imagery).
+   Patches smaller than about 40 m² are merged into their neighbours, and water
+   needs at least an acre so building shadows are not called water. Each class
+   gets the default land cover in `reference/hydrology/land_cover_recognition.csv`.
+   The result is drawn on the map as colour-coded polygons, one fixed colour per land cover.
+3. Fix it: pick a land cover in the palette, then **Draw polygon** (outline an
+   area; Enter or click the first vertex; repeats until Esc) or **Click patches**
+   (each click changes one connected patch). Polygons are clipped to the drainage
+   area and a newer polygon replaces older land cover where they overlap. The
+   dropdown on a table row changes that land cover everywhere.
+4. The table lists each land cover's area (ac), percent, C and CN, with the
+   area-weighted composite C and CN. Water, and any land cover without a C or CN
+   in the reference tables, is listed so you can reassign it; values are never estimated.
+5. **Use in culvert workflow** fills step 3 with the land covers and percentages
+   and sets the soil group. The PDF then includes a land cover map and a CN column.
+
+Recognition is a suggestion. The March 2024 imagery is leaf-off, so trees are
+under-detected, and roofs are recognized as pavement (both CN 98; retag roofs as
+**Roofs** for their HEC-22 C). Check the result against the imagery. The land cover
+grid lives in the browser while the window is open; the polygons, rows and soil
+group are saved with the project. Without a near-infrared band only grass and
+impervious cover are separated.
+
+### Elevation (LiDAR)
+
+**Place culvert on map** (step 2) or **Drainage → Place culvert** (Alt+Shift+V): the
+culvert, land cover and Layers windows are hidden so the whole map is free; click the
+culvert inlet (upstream end), then the outlet across the road. The windows come back
+(also on Esc) on step 2 (or step 7 when moving the culvert from there). The outlet becomes the culvert location and step 7
+fills in from bare-earth LiDAR along the line:
+
+- **Length** – horizontal distance from inlet to outlet.
+- **Inlet invert** – ground at the inlet end (the DEM is hydro-flattened, so over
+  water this is the water surface); **slope** – inlet ground minus outlet ground,
+  divided by the length.
+- **Road low point** – the highest ground between the ends (the road over the culvert).
+
+The values are marked not surveyed, warnings appear when the line seems backwards or
+crosses no embankment, and the report states that they came from LiDAR. Edit them, or
+tick *Elevations are surveyed* after a survey. **Fill elevations from LiDAR** repeats it.
+
+**Suggest location (lowest point)** in step 2 finds the lowest LiDAR ground inside
+the traced drainage area (a 3 × 3-cell mean, so one noisy cell does not decide), marks
+it with a red star and draws a dashed 66 ft (20 m) culvert from there toward the
+lowest ground nearby, preferring directions that leave the drainage area. **Use
+suggested culvert** places it and fills step 7; **Place it myself** starts the usual
+two-click tool. It is a starting point: water leaves a drainage area at its lowest
+point, but check that the culvert crosses the road there.
+
+When no elevation file covers the culvert, the tool downloads it automatically from
+the Wisconsin DNR LiDAR elevation service (`DW_Elevation/EN_DEM_from_LiDAR_Feet`):
+Dane County's 2017 county LiDAR as a 1 m bare-earth DEM, feet, NAVD88. DCiMap shows the
+county LiDAR only as contour lines (and its elevation profile tool uses Esri's world
+terrain), so the DNR service is where the county DEM can be downloaded for a site. The
+box covers the drainage area and culvert with a margin, in EPSG:7599, and is saved to
+`data/elevation/dnr_lidar_<box>.tif` with a `.json` sidecar (source, datum, units, date);
+it needs internet. You can also put your own DEM GeoTIFFs (for example the 2024 Dane
+County tiles from GeoData@Wisconsin) in `data/elevation/`; without a sidecar their
+vertical units are taken to be the CRS units.
+
+The same elevation also fills a flow-path segment's **slope** when you press **Use
+traced** in step 4, and gives the drainage area's elevation range in the report.
+
+### Storm drain pipes
+
+Step 7 can design a **storm drain pipe** instead of a culvert: choose *Storm drain
+pipe* at the top of step 2. The pipe carries the design peak flow Q from steps 1–6,
+i.e. the runoff of the traced drainage area at the design point. Use **Suggest
+location (lowest point)** for the drainage area's lowest ground, or **Place pipe on
+map** for a point of your choice (upstream end, then downstream end); the inlet
+invert, length and slope fill in from LiDAR, or type the slope.
+
+Pick the pipe role (inlet lateral, trunk lateral or trunk line, which sets the
+minimum diameter), the material (RCP or CMP) and a diameter or *Automatic*, then
+**Size Pipe**. Following WisDOT FDM 13-25-35, the pipe is sized by Manning's
+equation flowing full, Q = (1.49/n) A R^(2/3) S^(1/2): the tool reports the
+required diameter D = (4^(5/3) n Q / (1.49 π S^(1/2)))^(3/8) and picks the smallest
+listed size that carries Q, runs no more than 0.8 full and has a full-flow velocity
+of at least 2.5 ft/s (warning below the preferred 3 ft/s and above 15 ft/s). Every
+size tried, the depth and velocity at Q, the minimum slope for 2.5 ft/s and the
+25-year check storm are shown on screen and in the report. Sizes and n values are
+in `reference/storm_drains/pipe_sizes.csv`; criteria in
+`reference/criteria/storm_drain_criteria.csv`. Inlet, junction and manhole losses,
+the hydraulic grade line and cover are not checked, and one pipe carries the whole
+drainage area (no network of pipes yet).
+
+### Rainfall and reference data
+
+- `data/rainfall/intensity_in_per_hr.csv` and `data/rainfall/depth_in.csv`:
+  NOAA Atlas 14 PFDS CSV downloads (DataInputs.md §6 and §14.2). Units and the
+  site latitude/longitude are read from the header; a warning appears when the
+  culvert is more than 10 miles from that point. P2 comes from the depth table.
+  A tidy CSV (`duration_min,return_period_yr,intensity_in_per_hr`) also works.
+- `reference/hydrology/runoff_coefficients.csv`, `reference/criteria/frequency_factors.csv`
+  and `reference/criteria/design_criteria.csv` (DataInputs.md §9). Every row has a
+  `source`. The runoff coefficients and frequency factors are transcribed from
+  FHWA HEC-22 Tables 3-1 and 3-2 (C is the midpoint of each range; confirm or
+  replace with WisDOT FDM Chapter 13 values). The design criteria cite
+  WisDOT FDM 13-10 and 13-15. A `PLACEHOLDER` row is flagged and blocks sizing.
+- `reference/hydrology/curve_numbers.csv`: CN by hydrologic soil group A–D,
+  transcribed from TR-55 Tables 2-2a to 2-2c, one row per land cover name in the
+  runoff coefficient table (the urban HEC-22 categories are matched to TR-55 rows
+  by the team; confirm). `land_cover_recognition.csv` holds the team's default land
+  cover for each recognized class.
+- `reference/culverts/`: HDS-5 Table A.1 inlet constants, WisDOT entrance loss
+  coefficients, and standard sizes with Manning's n. Tests compare the results
+  with the worked examples in WisDOT FDM 13-15-10.3.
+
+The user always confirms rainfall units before calculating. Intensities are
+interpolated on log–log axes and never extrapolated. `sample-project/` holds NOAA
+Atlas 14 tables for downtown Madison (downloaded 2026-12-08) and a synthetic test
+table, for trying the tool without downloads.
+
+### Worked example (check by hand)
+
+US units, synthetic sample table, manual area: A = 10.0 ac; 70% lawn (heavy soil,
+average slope, C = 0.20) and 30% roofs (C = 0.85), so C = 0.70 × 0.20 + 0.30 × 0.85
+= 0.395. 10-year storm: Cf = 1.0. One shallow concentrated unpaved segment,
+1,200 ft at 4%: V = 16.1345 × √0.04 = 3.227 ft/s, Tc = 1200 / 3.227 / 60 = 6.20 min.
+Intensity between 5 min (5.993 in/h) and 10 min (4.761 in/h):
+ln i = ln 5.993 + (ln 6.20 − ln 5)/ln 2 × (ln 4.761 − ln 5.993), i = 5.58 in/h.
+Q = 1.0083 × 0.395 × 5.58 × 10.0 = **22.2 ft³/s** (0.63 m³/s). The 1.0083 factor
+converts ac·in/h to ft³/s exactly (it is often rounded to 1.0). This example is
+`WorkedExampleTests` in `tests/test_culvert.py`.
+
+Report dependencies: `matplotlib` and `reportlab` (in `requirements.txt`).
+Install with `python -m pip install -r requirements.txt` in the environment that
+runs `app.py`; without them **Generate Report** explains what to install.
+
+This is a design support calculation, not a stamped or final design.
+
 ## Verify
 
 From this folder:

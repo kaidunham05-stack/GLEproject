@@ -16,3 +16,11 @@ __pycache__/
 /documents.sqlite3*
 *.zip
 .claude/settings.local.json
+
+# Culvert workflow runtime output
+/output/
+/culvert-project.json
+/culvert-project.tmp
+/sample-project/output/
+/sample-project/culvert-project.json
+/sample-project/culvert-project.tmp

@@ -288,3 +288,93 @@ geometry, isolation, projection, Unicode/quoting and invalid/empty requests.
 ## Areas to investigate
 
 Historical review suggested checking conflicting embedded and sidecar georeferencing, and visible-tile working-set pressure with many overlapping images. Reproduce and measure against the current code before treating either as a current defect. Do not modify source imagery when investigating.
+
+
+# Culvert design (Rational Method and PDF report)
+
+- `aerial_viewer/culvert/`: calculation and report package with no Flask or
+  browser imports. Values are SI internally; `units.py` converts for display.
+  `rainfall.py` parses IDF CSVs (tidy or NOAA PFDS, with the header's site
+  latitude/longitude) and interpolates log–log; `time_of_concentration.py`
+  implements TR-55 segments; `reference.py` loads the cited CSVs in `reference/`
+  (C, Cf, design criteria; PLACEHOLDER rows reported, missing files or columns
+  stop the calculation); `rational.py` computes composite C and Q with no built-in
+  coefficients; `hydraulics.py` (HDS-5, in feet and ft³/s) and `sizing.py`
+  (criteria, size selection, check storms) size the culvert; `geometry.py` computes planar polygon areas and
+  WGS84 coordinates; `design.py` combines them into one result dictionary used
+  by both the interface and the report; `project.py` resolves the project
+  folder, dataset status, saved inputs and safe output/rainfall paths;
+  `figures.py` (matplotlib) and `report.py` (reportlab) write the PDF.
+- `aerial_viewer/culvert/landcover.py`: land cover as a raster of class codes
+  covering the drainage area in the map CRS (`LandCoverGrid`, at most 1.5 million
+  cells, never finer than 0.5 m). `recognize()` classifies RGBN bands; `paint()`,
+  `pick()` and `replace()` edit the grid; `polygons()` traces simplified display
+  polygons with `rasterio.features.shapes`; `summarize()` returns areas, C, CN and
+  the composite values from the reference tables. Keeping a raster means land cover
+  never overlaps and is always clipped to the drainage area.
+- `aerial_viewer/culvert_landcover.py`: reads the raw bands of overlapping catalog
+  images, decimated to about the grid resolution, and warps them onto the grid.
+- `aerial_viewer/culvert/elevation.py`: `ElevationModel` reads DEM GeoTIFFs in
+  the project's and the application's `data/elevation/` (vertical units, datum and
+  source from a `.json` sidecar), samples ground bilinearly in metres, and gives
+  profiles and polygon statistics; `culvert_elevations()` derives length, slope,
+  end grounds and road crest for a culvert line; `lowest_point()` and
+  `suggest_culvert()` propose a culvert at a drainage area's lowest ground
+  (`/api/culvert/elevation/suggest`, which downloads the area's DEM when needed). `dnr_elevation.py` downloads a site
+  box from the WI DNR LiDAR `exportImage` service (EPSG:7599, float32, -9999 no data)
+  and rewrites it with an explicit CRS.
+- `aerial_viewer/culvert/storm_drain.py`: circular storm drain sizing by Manning's
+  equation (full flow, required diameter, partial-flow depth by bisection on the
+  central angle, minimum slope) and `size_storm_drain()` against the FDM 13-25
+  criteria. `design_rational()` runs it instead of the culvert when
+  `inputs.structure == "stormDrain"`; the report's section 5 and `results.csv`
+  follow the same switch. Tests: `tests/test_storm_drain.py`.
+- `aerial_viewer/culvert_imagery.py`: renders catalog imagery for the measured
+  area's extent with the tile renderer, so the report's site map does not depend
+  on the browser view; the browser capture is only a fallback.
+- `aerial_viewer/culvert_routes.py`: `/api/culvert/options`, `/project` (GET
+  inspect, POST save), `/landcover`, `/elevation/download`, `/elevation/culvert`
+  (downloads first when asked and nothing covers the culvert), `/elevation/sample`,
+  `/rational`, `/report` and `/output`. `/rational` and `/report` pass the
+  elevation model to `design_rational()` for the drainage area's relief.
+  `/landcover` is stateless: the browser sends the drainage polygon and the encoded
+  grid (zlib + base64) with each action (`recognize`, `paint`, `pick`, `replace`,
+  `summary`), and the server refuses a grid made for a different drainage area. The report endpoint
+  recalculates from the posted inputs, so the PDF matches the screen.
+- `static/culvert-panel.js`: autonomous `<culvert-panel>` element owning the
+  non-modal workflow window, drafts and listeners. Configure `request`,
+  `mapState` (current measurement, last clicked point, CRS) and `captureMap`
+  (`ImageMap.capture()`: raster + saved vectors, without temporary overlays).
+  `static/culvert-units.js` mirrors display-unit conversions for unit toggles.
+  `setWatershed()`, `drainage()`, `folder()` and `applyLandCover()` are the
+  entry points for the Drainage menu and the land cover window.
+- `static/land-cover-panel.js`: autonomous `<land-cover-panel>` window. Ports:
+  `request`, `folder`, `drainage`, `showLandCover` (map overlay), `startTool` /
+  `stopTool` (DrawingTools "paint" mode), `traceDrainage` and `useInWorkflow`.
+  `wantsPoint()`/`pickAt()` let viewer.js route a plain map click to Click patches.
+  Pure row helpers are in `static/land-cover-rows.js`.
+- `static/drawing-tools.js` adds the `trace` (drainage area) and `paint` (land
+  cover) polygon tools; both close with Enter or the first vertex and call
+  `onPolygon(type, points, crs)`. `ImageMap.landCover` draws the polygons under
+  the dashed drainage outline. The `culvert` tool takes two clicks (inlet, outlet)
+  and calls `onPolygon("culvert", …)`; `CulvertPanel.setCulvertLine()` stores the
+  line, sets the outlet and fills step 7's LiDAR fields, and `ImageMap.culvertLine`
+  draws it. Placement and the culvert/storm drain choice live in step 2 (the design
+  point comes before the drainage area and Tc); placing returns to step 2 unless the
+  user moved the culvert from step 7. `updateFlowPathCheck()` compares the ends of
+  segments traced in step 4 (kept on each row as `tracedPath`, not saved) with the
+  culvert inlet.
+- The project folder defaults to the application folder (`data/`, `reference/`,
+  `output/`), or `sample-project/` until `data/rainfall/` exists. A project's own
+  `reference/` folder overrides the application's.
+- Culvert inputs are stored in `<project>/culvert-project.json`, not in viewer
+  documents. Project `output/` files and saved inputs are runtime data.
+- Routes live under `/api/culvert/...` rather than the `/api/documents/<id>/...`
+  form suggested in `requirements/Miscellaneous.md` §6, because the workflow is not
+  yet tied to document features (polygons are a later phase).
+- Tests: `tests/test_culvert.py` (hand-computed equations, worked example, API,
+  path guards), `tests/test_land_cover.py` (recognition on synthetic RGBN images,
+  editing, composite CN, API), `tests/culvert-units.test.mjs`,
+  `tests/test_elevation.py` (DEM sampling, culvert elevations, DNR download with a
+  stand-in service, API), `tests/land-cover-rows.test.mjs` and the trace and culvert
+  tests in `tests/drawing-tools.test.mjs`.

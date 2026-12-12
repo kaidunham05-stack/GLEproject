@@ -1,0 +1,34 @@
+land_cover,hsg,c_value,c_low,c_high,source
+Business: downtown areas,any,0.825,0.70,0.95,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.70-0.95; c_value is the range midpoint (team to confirm)"
+Business: neighborhood areas,any,0.6,0.50,0.70,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.50-0.70; c_value is the range midpoint (team to confirm)"
+Residential: single-family areas,any,0.4,0.30,0.50,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.30-0.50; c_value is the range midpoint (team to confirm)"
+"Residential: multi-units, detached",any,0.5,0.40,0.60,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.40-0.60; c_value is the range midpoint (team to confirm)"
+"Residential: multi-units, attached",any,0.675,0.60,0.75,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.60-0.75; c_value is the range midpoint (team to confirm)"
+Residential: suburban,any,0.325,0.25,0.40,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.25-0.40; c_value is the range midpoint (team to confirm)"
+Residential: apartment dwelling areas,any,0.6,0.50,0.70,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.50-0.70; c_value is the range midpoint (team to confirm)"
+Industrial: light areas,any,0.65,0.50,0.80,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.50-0.80; c_value is the range midpoint (team to confirm)"
+Industrial: heavy areas,any,0.75,0.60,0.90,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.60-0.90; c_value is the range midpoint (team to confirm)"
+"Parks, cemeteries",any,0.175,0.10,0.25,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.10-0.25; c_value is the range midpoint (team to confirm)"
+Playgrounds,any,0.275,0.20,0.35,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.20-0.35; c_value is the range midpoint (team to confirm)"
+Railroad yard areas,any,0.3,0.20,0.40,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.20-0.40; c_value is the range midpoint (team to confirm)"
+Unimproved areas,any,0.2,0.10,0.30,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.10-0.30; c_value is the range midpoint (team to confirm)"
+"Pavement, asphalt",any,0.825,0.70,0.95,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.70-0.95; c_value is the range midpoint (team to confirm)"
+"Pavement, concrete",any,0.875,0.80,0.95,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.80-0.95; c_value is the range midpoint (team to confirm)"
+"Pavement, brick",any,0.775,0.70,0.85,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.70-0.85; c_value is the range midpoint (team to confirm)"
+Drives and walks,any,0.8,0.75,0.85,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.75-0.85; c_value is the range midpoint (team to confirm)"
+Roofs,any,0.85,0.75,0.95,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.75-0.95; c_value is the range midpoint (team to confirm)"
+"Lawns, sandy soil: flat, 2%",any,0.075,0.05,0.10,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.05-0.10; c_value is the range midpoint (team to confirm)"
+"Lawns, sandy soil: average, 2-7%",any,0.125,0.10,0.15,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.10-0.15; c_value is the range midpoint (team to confirm)"
+"Lawns, sandy soil: steep, >7%",any,0.175,0.15,0.20,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.15-0.20; c_value is the range midpoint (team to confirm)"
+"Lawns, heavy soil: flat, 2%",any,0.15,0.13,0.17,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.13-0.17; c_value is the range midpoint (team to confirm)"
+"Lawns, heavy soil: average, 2-7%",any,0.2,0.18,0.22,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.18-0.22; c_value is the range midpoint (team to confirm)"
+"Lawns, heavy soil: steep, >7%",any,0.3,0.25,0.35,"FHWA HEC-22 3rd ed. (2009) Table 3-1, range 0.25-0.35; c_value is the range midpoint (team to confirm)"
+"Rural, cultivated: sandy and gravel soil",any,0.2,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, pasture: sandy and gravel soil",any,0.15,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, wooded: sandy and gravel soil",any,0.1,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, cultivated: loam soil",any,0.35,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, pasture: loam soil",any,0.3,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, wooded: loam soil",any,0.2,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, cultivated: heavy clay or shallow rock soil",any,0.5,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, pasture: heavy clay or shallow rock soil",any,0.45,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value
+"Rural, wooded: heavy clay or shallow rock soil",any,0.4,,,WisDOT FDM 13-10 Attachment 5.2 (2025) default value

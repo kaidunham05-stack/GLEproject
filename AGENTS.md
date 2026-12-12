@@ -165,6 +165,29 @@
   coordinates. Do not imply an unknown Z datum is ellipsoidal height. Export is
   read-only, document-isolated and batched/spooled with response-owned cleanup.
 
+- Culvert → Rational Method opens the non-modal `<culvert-panel>` workflow.
+  Keep calculations in `aerial_viewer/culvert/` (SI internally, no Flask/DOM),
+  print every warning, override reason and assumption in the PDF, and recalculate
+  the report from the posted inputs so it matches the screen. Rainfall units are
+  confirmed by the user, never assumed. Coefficients and design criteria come
+  only from the cited CSVs in `reference/`; never add them to code, and keep
+  PLACEHOLDER rows flagged in the interface and report. Do not present the
+  synthetic sample IDF table as NOAA data. Culvert hydraulics follow FHWA HDS-5.
+- Drainage → Trace drainage area (Alt+Shift+W) and Land cover… (Alt+Shift+C).
+  Recognized land cover is only a suggestion the user checks and edits; C and CN
+  come only from the reference CSVs (`curve_numbers.csv` from TR-55), and land cover
+  without a listed value is reported, never estimated. Keep land cover clipped to
+  the drainage area with no overlaps (the newer polygon wins).
+- The culvert (design point) is placed in step 2, before the drainage area and Tc;
+  step 7 only sizes it and offers Move culvert. Step 4 warns when traced flow-path
+  segments do not reach the culvert inlet.
+- Drainage → Place culvert (Alt+Shift+V) fills step 7 from LiDAR (WI DNR service,
+  Dane 2017 county LiDAR, NAVD88 ft). LiDAR-derived values stay marked "not
+  surveyed" and are stated as such in the report; never present them as surveyed.
+- Step 7 can size a storm drain pipe instead (Manning flowing full, WisDOT FDM
+  13-25). Pipe sizes, n and criteria come only from `reference/storm_drains/` and
+  `reference/criteria/storm_drain_criteria.csv`.
+
 ## Rendering and data safeguards
 
 - Source TIFFs and sidecars are read in place. Do not modify, move, delete, or

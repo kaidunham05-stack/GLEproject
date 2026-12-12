@@ -1,6 +1,8 @@
 import "./feature-editor.js";
 import "./application-menu.js";
 import "./selection-properties.js";
+import "./culvert-panel.js";
+import "./land-cover-panel.js";
 
 /**
  * Connect the catalog, floating controls, saved view, and coordinate clipboard.
@@ -46,6 +48,7 @@ panelLayoutObserver.observe(elements.stage);
 let mapInfo = null;
 let activeRoot = "";
 let selectedPoint = null;
+let lastMapPoint = null;
 let selectedLayer = null;
 let selectedIds = new Set();
 let selectionAnchor = null;
@@ -87,7 +90,8 @@ const viewer = new ImageMap(elements.map, {
     showFeatureSelection: () => !elements["image-panel"].hidden && !elements["image-panel-content"].hidden,
 });
 
-const tools = new DrawingTools({viewer, elements, mapInfo: () => mapInfo, groupId: () => activeGroupId, features: () => featureController, available: () => !busy && libraryReady && Boolean(mapInfo) && groups.length > 0, showPoint, units: UNITS});
+const tools = new DrawingTools({viewer, elements, mapInfo: () => mapInfo, groupId: () => activeGroupId, features: () => featureController, available: () => !busy && libraryReady && Boolean(mapInfo) && groups.length > 0, showPoint, units: UNITS, onPolygon: handleDrawnPolygon, onModeEnd: (mode) => { if (mode === "culvert") restoreWindows(); }});
+let minimizedWindows = null;
 
 function fitViewport() {
 
@@ -148,6 +152,7 @@ function saveView() {
 function showPoint(point) {
 
     selectedPoint = point ? [...point.map((value) => coordinateText(value, mapInfo.crs)), "0.0"] : null;
+    lastMapPoint = point ? [point[0], point[1]] : null;
     const status = elements["last-point"];
 
     if (!selectedPoint) {
@@ -167,7 +172,81 @@ function showPoint(point) {
 }
 
 function stopMeasurement() { tools.deactivate(); }
-function handleMapPoint(point) { tools.handlePoint(point); }
+function handleMapPoint(point) {
+
+    const landCover = elements["land-cover-panel"];
+    const pickingLandCover = point && tools.mode === "none" && landCover.wantsPoint();
+
+    if (pickingLandCover) return landCover.pickAt(point);
+
+    tools.handlePoint(point);
+
+}
+
+/**
+ * Hide the floating windows so the whole map is free for placing the culvert.
+ */
+function minimizeWindows() {
+
+    if (minimizedWindows) return;
+
+    const culvert = elements["culvert-panel"];
+    const landCover = elements["land-cover-panel"];
+    minimizedWindows = {culvert: culvert.isOpen, landCover: landCover.isOpen, layers: !elements["layer-panel"].hidden};
+    culvert.minimize();
+    landCover.minimize();
+
+    if (minimizedWindows.layers) setLayerPanelOpen(false);
+
+}
+
+function restoreWindows() {
+
+    if (!minimizedWindows) return;
+
+    const saved = minimizedWindows;
+    minimizedWindows = null;
+
+    if (saved.layers) setLayerPanelOpen(true);
+
+    if (saved.landCover) elements["land-cover-panel"].open();
+
+    if (saved.culvert) elements["culvert-panel"].open();
+
+}
+
+function startCulvertPlacement() {
+
+    if (tools.mode !== "culvert") tools.activate("culvert");
+
+    if (tools.mode === "culvert") minimizeWindows();
+
+}
+
+/**
+ * A traced drainage area goes to the culvert workflow; a painted polygon to the land cover window.
+ */
+function handleDrawnPolygon(type, polygon, crs) {
+
+    const landCover = elements["land-cover-panel"];
+
+    if (type === "paint") return landCover.paintPolygon(polygon, crs);
+
+    if (type === "culvert") {
+
+        const panel = elements["culvert-panel"];
+        panel.open().then(() => panel.setCulvertLine(polygon[0], polygon[1], crs));
+
+        return;
+
+    }
+
+    elements["culvert-panel"].setWatershed(polygon, crs, mapInfo?.crs.units ?? null);
+    landCover.open();
+    const acres = elements["culvert-panel"].drainage()?.acres;
+    elements["last-point"].textContent = `Drainage area traced${acres ? ` · ${acres.toFixed(2)} ac` : ""} · Press Recognize land cover in the Land cover window`;
+
+}
 function finishPolyline() { return tools.finishPolyline(); }
 
 async function copyPoint() {
@@ -263,6 +342,8 @@ function syncMap() {
     elements["fit-all"].disabled = !visible;
     elements["measure-button"].disabled = !libraryReady || !hasLayers;
     elements["add-button"].disabled = !libraryReady || !mapInfo || !groups.length;
+    elements["culvert-button"].disabled = !libraryReady;
+    elements["drainage-button"].disabled = !libraryReady || !hasLayers;
     elements.stage.classList.toggle("ready", hasLayers);
     viewer.setLayers(hasLayers ? mapInfo : null, rendered);
     featureController?.syncGroups();
@@ -1402,6 +1483,90 @@ documentSession = setupDocuments({
         return loaded;
 
     },
+});
+
+elements["culvert-panel"].configure({
+    request: apiRequest,
+    mapState: () => mapInfo ? {measurement: viewer.measurement, lastPoint: lastMapPoint, crs: mapInfo.definition, crsUnits: mapInfo.crs.units} : null,
+    showWatershed: (points, crs) => {
+
+        viewer.watershedOutline = points ? {points, crs} : null;
+        viewer.redraw();
+
+    },
+    showLandCover: showLandCover,
+    showCulvert: (line) => {
+
+        viewer.culvertLine = line ?? null;
+        viewer.redraw();
+
+    },
+    showSuggestion: (suggestion) => {
+
+        viewer.culvertSuggestion = suggestion ? {inlet: suggestion.inlet, outlet: suggestion.outlet, crs: suggestion.crs} : null;
+
+        if (suggestion) {
+
+            // Frame the suggestion in the part of the map that the culvert window does not cover.
+            const [inlet, outlet] = [suggestion.inlet, suggestion.outlet];
+            const span = Math.hypot(outlet[0] - inlet[0], outlet[1] - inlet[1]) * 3;
+            const bounds = [Math.min(inlet[0], outlet[0]) - span, Math.min(inlet[1], outlet[1]) - span, Math.max(inlet[0], outlet[0]) + span, Math.max(inlet[1], outlet[1]) + span];
+            const canvas = elements.map.getBoundingClientRect();
+            const dialog = elements["culvert-panel"].querySelector("dialog");
+            const panelLeft = dialog?.open ? dialog.getBoundingClientRect().left - canvas.left : canvas.width;
+            const width = Math.max(240, Math.min(canvas.width, panelLeft - 12));
+            viewer.fit(bounds, {left: 0, top: 0, width, height: canvas.height});
+
+        }
+
+        viewer.redraw();
+
+    },
+    captureMap: () => {
+
+        const capture = mapInfo ? viewer.capture() : null;
+
+        return capture ? {...capture, units: mapInfo.crs.units, crs: mapInfo.crs.label} : null;
+
+    },
+});
+function showLandCover(landCover) {
+
+    viewer.landCover = landCover?.polygons?.length ? {visible: true, ...landCover} : null;
+    viewer.redraw();
+
+}
+
+elements["land-cover-panel"].configure({
+    request: apiRequest,
+    folder: () => elements["culvert-panel"].folder(),
+    drainage: () => elements["culvert-panel"].drainage(),
+    showLandCover,
+    startTool: (type, label) => tools.activate(type, label),
+    stopTool: () => { if (tools.mode !== "none") tools.deactivate(); },
+    traceDrainage: () => tools.activate("trace"),
+    useInWorkflow: async (landCover) => {
+
+        await elements["culvert-panel"].open();
+        elements["culvert-panel"].applyLandCover(landCover);
+
+    },
+});
+elements["open-land-cover"].addEventListener("click", () => {
+
+    elements["drainage-menu"].hidePopover();
+    elements["land-cover-panel"].open();
+
+});
+elements["culvert-panel"].addEventListener("open-land-cover", () => elements["land-cover-panel"].open());
+elements["culvert-panel"].addEventListener("place-culvert", startCulvertPlacement);
+// DrawingTools starts the tool from the menu item; the windows are hidden as well.
+elements["place-culvert"].addEventListener("click", () => { if (tools.mode === "culvert") minimizeWindows(); });
+elements["open-culvert-design"].addEventListener("click", () => {
+
+    elements["culvert-menu"].hidePopover();
+    elements["culvert-panel"].open();
+
 });
 
 pointExporter = new PointExporter({elements, session: () => documentSession, selection: () => featureController.selectionState.payload(), activeGroup: () => groups.find((group) => group.id === activeGroupId), summary: () => featureController.summary, ready: () => libraryReady && !busy});

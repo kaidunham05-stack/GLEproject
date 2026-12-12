@@ -88,11 +88,14 @@ From the README:
 | Data | Status | Location |
 |---|---|---|
 | Dane County aerial imagery | Downloaded and loaded in the tool | `images/dane-county/` (set as `images/dane-county` in File → Settings) |
-| LiDAR elevation (DEM tiles) | **Not downloaded yet** | Goes in `data/elevation/` |
+| LiDAR elevation (DEM) | Downloaded per site by the tool from the WI DNR LiDAR service (Dane 2017, 1 m, NAVD88 ft) | `data/elevation/` |
 | NOAA Atlas 14 rainfall CSVs | Not downloaded yet | Goes in `data/rainfall/` |
 | SSURGO soils | Not downloaded yet | Goes in `data/soils/` |
 | FEMA flood zones (optional) | Not downloaded yet | Goes in `data/flood/` |
-| Reference tables (C, CN, TR-55, HDS-5 coefficients, pipe sizes, design criteria) | Not created yet | Go in `reference/` |
+| Reference tables: runoff coefficients, frequency factors, design criteria | Created (C and Cf transcribed from FHWA HEC-22 Tables 3-1/3-2; design criteria rows are `PLACEHOLDER`) | `reference/hydrology/`, `reference/criteria/` |
+| Reference tables: CN (TR-55 Table 2-2), land cover recognition defaults | Created 2026-12-08 | `reference/hydrology/` |
+| Reference tables: HDS-5 coefficients, pipe sizes | Created | `reference/culverts/` |
+| Reference tables: TR-55 unit peak | Not created yet | Go in `reference/` |
 
 Verified facts:
 
@@ -103,41 +106,50 @@ Verified facts:
 - Design criteria: WisDOT Facilities Development Manual, Chapter 13 (Drainage), including Section 13-10 (Hydrology).
 - Download steps for each dataset are in `requirements/DataInputs.md`, Section 14.
 
-## 8. Next Steps for Claude Code
+## 8. Progress and Next Steps
 
-Do these in order and check in with Kai between steps.
+Done (Aden, 2026-12-01, pull request #1 on `GLEproject`):
 
-1. **Orient.** Read `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `STYLE.md`, then skim `aerial_viewer/` and `static/`.
-2. **Verify the specs against the real code.** The four files in `requirements/` were written from the README only. Fix anything that does not match the actual code (table and column names, how feature types are stored, how menus, windows, and custom elements are added, API route style, test commands). **Do not change the scope or the engineering content**, and keep each file focused on the culvert tool only.
-3. **Confirm the CRS** by reading the `.prj` of an image in `images/dane-county/`.
-4. **Rebuild the submission zip** as `requirements.zip` containing only the `requirements/` folder with the four files, and tell Kai where it is.
-5. **Set up GitHub** (Section 9).
-6. **Later (after the specs are submitted):** implement the tool phase by phase, following `requirements/Miscellaneous.md` Section 3. Commit after each phase.
+- Phases 2, 3, 4 and 6 of `requirements/Miscellaneous.md` §3 for the Rational Method: NOAA Atlas 14 rainfall loading with log–log interpolation, TR-55 time of concentration, Rational peak flow, and the PDF report with `results.csv` and `watershed.geojson`. See the "Culvert peak flow and PDF report" section of `README.md`.
+- The drainage area is drawn with **Measure → Area** for now; the polygon feature type (phase 1) is not built.
+- Reference tables in `reference/` with a `source` per row; C and Cf from HEC-22 (team to confirm or replace with WisDOT FDM values), design criteria `PLACEHOLDER`.
+- Tests: `tests/test_culvert.py` (hand-computed cases, worked example of 22.2 cfs) and `tests/culvert-units.test.mjs`.
+
+Done (Kai and Aden, 2026-12-08, branches `culvert-sizing` and `tracing-land-cover`):
+
+- HDS-5 culvert sizing, NOAA Atlas 14 rainfall download, WisDOT design criteria.
+- **Drainage** menu: trace the drainage area; Land cover window recognizes land
+  cover from the RGBN imagery as color-coded polygons, lets the user fix it, and
+  computes composite C and CN (one soil group chosen by the user). The report has a
+  land cover map and a CN column.
+
+- **Elevation** (2026-12-08, branch `elevation-dem`): Drainage → Place culvert fills
+  culvert length, slope, inlet invert and road elevation from LiDAR, downloading the
+  site's DEM automatically; segment slopes and the drainage area's relief also use it.
+
+- **Storm drain pipes** (2026-12-08): step 7 option sizes a circular pipe for the
+  drainage area's Q by Manning's equation (WisDOT FDM 13-25); design point from the
+  lowest point or a placed pipe.
+
+- **Workflow order** (2026-12-12, Aden): the culvert is placed in step 2 ("Location &
+  area") before the drainage area and Tc; step 7 is sizing only with Move culvert;
+  step 4 checks that traced flow-path segments reach the culvert inlet. Step 3 hides
+  Use traced when recognized land cover is applied.
+
+Next, in order:
+
+1. Fill `reference/criteria/design_criteria.csv` and confirm C values from WisDOT FDM Chapter 13 or the course textbook.
+2. Download the NOAA Atlas 14 CSVs for the site into `data/rainfall/`.
+3. Phase 5: HDS-5 inlet and outlet control, sizing loop, results panel; add the culvert sections of the report.
+4. Phase 1: polygon feature type for drainage areas and land cover.
+5. Phases 7–10: DEM, soils, NRCS method, alternatives and flood zones.
 
 ## 9. GitHub
 
-- **Account:** `kaidunham05-stack`.
-- No repository exists for this project yet. Kai will create a **private** repo, suggested name `culvert-sizing-tool`. If Kai has not created it, the GitHub CLI can do it: `gh repo create culvert-sizing-tool --private --source=. --remote=origin`. Check `gh auth status` first, and if not signed in, have Kai run `gh auth login`.
-- Add Aden as a collaborator (Settings → Collaborators).
-- **Before the first commit, add a `.gitignore`** that excludes at least:
-
-  ```text
-  .venv/
-  __pycache__/
-  *.pyc
-  .DS_Store
-  images/
-  data/
-  catalogs/
-  tile-cache/
-  documents.sqlite3
-  catalog-settings.json
-  *.zip
-  ```
-
-  Imagery and LiDAR files are large and must not be pushed. Check whether the project already has a `.gitignore` and merge rather than overwrite.
-- Commit the starting-point tool as-is first ("Starting-point tool from instructor"), then commit the `requirements/` folder separately so the history shows the original tool clearly.
-- Do not commit the ASTM, HDS-5, or other copyrighted documents themselves. Reference tables that were transcribed by the team are fine in a private repo.
+- Account: `kaidunham05-stack`. Add Aden as a collaborator (Settings → Collaborators) if not done.
+- Repositories: `GLEproject` (public, active) and `culvert-sizing-tool` (private, same starting commit). Work goes to `GLEproject` through pull requests.
+- `.gitignore` already excludes `.venv/`, `images/`, `/data/`, catalogs, tile cache, `documents.sqlite3`, settings, zips, and culvert `output/` folders. Imagery and LiDAR files must not be pushed.
+- Do not commit the ASTM, HDS-5, or other copyrighted documents themselves. Reference tables that were transcribed by the team are fine.
 
 ## 10. Open Items and Cautions
 
